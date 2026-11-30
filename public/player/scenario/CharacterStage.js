@@ -37,7 +37,7 @@ class CharacterStage {
      */
     control(p) {
         const {
-            asset, label, position, scale,
+            asset, label, position, scale, alpha,
             anim1, anim2, anim3, anim4, anim5,
             anim1Loop, anim2Loop, anim3Loop, anim4Loop, anim5Loop,
             lipAnim, lipAnimDuration, lipMarks, voiceObj, effect, effectSpeed = 1,
@@ -71,7 +71,8 @@ class CharacterStage {
         if (!layer) return Promise.resolve();
 
         // Bring onto stage
-        this._container.addChild(layer);
+        if (layer.parent !== this._container) this._container.addChild(layer);
+        if (alpha !== undefined) layer.alpha = alpha;
 
         // Position & scale live on the character wrapper, matching enza's _spineLayer.
         if (position) {

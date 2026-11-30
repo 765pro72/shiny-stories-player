@@ -335,14 +335,24 @@
    if(t.textFrame&&t.textFrame!=='on')lastTextFrame=(t.textFrame==='off')?null:t.textFrame;
    if(t.speaker!==undefined)lastSpeaker=t.speaker;
    if(t.charLabel){
-    const gone=t.charSpine==='off'||t.charCategory==='off'||t.charEffect?.type==='fade_out'||(t.charEffect?.type==='to'&&Number(t.charEffect?.alpha)===0);
-    if(gone){
+    if(t.charSpine==='off'||t.charCategory==='off'){
      chars.delete(t.charLabel);
     }else{
      const prev=chars.get(t.charLabel)||{label:t.charLabel};
      if(t.charSpine)prev.asset=t.charSpine;
      if(t.charPosition)prev.position=t.charPosition;
      if(t.charScale!==undefined)prev.scale=t.charScale;
+     const effect=t.charEffect;
+     if(effect?.type==='fade_out')prev.alpha=0;
+     else if(effect?.type==='to'&&effect.alpha!=null)prev.alpha=Number(effect.alpha);
+     else if(effect?.type==='from'&&effect.alpha!=null)prev.alpha=1;
+     if(effect?.type==='to'){
+      if(effect.scale!==undefined)prev.scale=effect.scale;
+      if(effect.x!==undefined||effect.y!==undefined){
+       const position=prev.position||{x:568,y:640};
+       prev.position={...position,x:position.x+(effect.x??0),y:position.y+(effect.y??0)};
+      }
+     }
      for(let n=1;n<=5;n++){
       if(t['charAnim'+n])prev['anim'+n]=t['charAnim'+n];
       if(t['charAnim'+n+'Loop']!==undefined)prev['anim'+n+'Loop']=t['charAnim'+n+'Loop'];
