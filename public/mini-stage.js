@@ -113,8 +113,8 @@
 
   function ensurePixiApp() {
     if (pixiApp) return pixiApp;
-    const w = Math.max(640, elHost?.clientWidth || 960);
-    const h = Math.max(260, elHost?.clientHeight || 360);
+    const w = elHost?.clientWidth || 960;
+    const h = elHost?.clientHeight || 360;
     pixiApp = new PIXI.Application({
       width: w,
       height: h,
@@ -128,8 +128,10 @@
     spineLayer = new PIXI.Container();
     pixiApp.stage.addChild(stoolLayer, spineLayer);
     elHost?.replaceChildren(pixiApp.view);
-    window.addEventListener('resize', layoutAllSpines, { passive: true });
+    const sizeObserver = new ResizeObserver(layoutAllSpines);
+    if (elHost) sizeObserver.observe(elHost);
     window.addEventListener('pagehide', () => {
+      sizeObserver.disconnect();
       try { pixiApp?.destroy(true, { children: true, texture: false, baseTexture: false }); } catch {}
       pixiApp = null;
       stoolLayer = null;
@@ -175,9 +177,10 @@
 
   function layoutAllSpines() {
     if (!pixiApp || !elHost) return;
-    const w = Math.max(480, elHost.clientWidth || 960);
-    const h = Math.max(240, elHost.clientHeight || 360);
-    if (pixiApp.renderer.width !== w || pixiApp.renderer.height !== h) {
+    const w = elHost.clientWidth;
+    const h = elHost.clientHeight;
+    if (!w || !h) return;
+    if (pixiApp.screen.width !== w || pixiApp.screen.height !== h) {
       pixiApp.renderer.resize(w, h);
     }
     const activeCount = Math.max(1, squadCount);

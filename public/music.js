@@ -1485,6 +1485,7 @@
         hovering: false,
         dragging: false,
         dragMoved: false,
+        pointerId: null,
         startX: 0,
         lastX: 0,
         velocity: 0,
@@ -1521,7 +1522,7 @@
         const dt = ctrl.lastTs ? Math.min(0.05, (now - ctrl.lastTs) / 1000) : 0.016;
         ctrl.lastTs = now;
 
-        if (ctrl.dragging) {
+        if (ctrl.pointerId !== null) {
           applyTransform();
           return;
         }
@@ -1553,23 +1554,28 @@
 
       elUnitTrack.addEventListener('pointerdown', (e) => {
         if (!elUnitTrack.classList.contains('is-marquee')) return;
-        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (!e.isPrimary || e.button !== 0 || ctrl.pointerId !== null) return;
         clearTimeout(ctrl.resumeTimer);
-        ctrl.dragging = true;
+        ctrl.pointerId = e.pointerId;
         ctrl.dragMoved = false;
         ctrl.startX = e.clientX;
         ctrl.lastX = e.clientX;
         ctrl.velocity = 0;
         if (ctrl.halfW <= 0) measure();
-        elUnitTrack.classList.add('is-dragging');
-        try { elUnitTrack.setPointerCapture(e.pointerId); } catch {}
       });
 
       elUnitTrack.addEventListener('pointermove', (e) => {
-        if (!ctrl.dragging) return;
+        if (e.pointerId !== ctrl.pointerId) return;
+        if (!ctrl.dragging) {
+          if (Math.abs(e.clientX - ctrl.startX) <= 5) return;
+          ctrl.dragging = true;
+          ctrl.dragMoved = true;
+          elUnitTrack.classList.add('is-dragging');
+          // Capturing a simple press would retarget its click to the belt.
+          try { elUnitTrack.setPointerCapture(e.pointerId); } catch {}
+        }
         const dx = e.clientX - ctrl.lastX;
         ctrl.lastX = e.clientX;
-        if (Math.abs(e.clientX - ctrl.startX) > 5) ctrl.dragMoved = true;
         ctrl.offset -= dx;
         ctrl.velocity = dx * 28;
         wrapOffset();
@@ -1577,20 +1583,23 @@
       });
 
       const endDrag = (e) => {
-        if (!ctrl.dragging) return;
+        if (e.pointerId !== ctrl.pointerId) return;
+        const wasDragging = ctrl.dragging;
+        ctrl.pointerId = null;
         ctrl.dragging = false;
         elUnitTrack.classList.remove('is-dragging');
-        try { elUnitTrack.releasePointerCapture(e.pointerId); } catch {}
+        if (wasDragging && elUnitTrack.hasPointerCapture(e.pointerId)) {
+          elUnitTrack.releasePointerCapture(e.pointerId);
+        }
+        if (e.type === 'pointercancel') ctrl.velocity = 0;
         if (e.pointerType !== 'mouse') {
           ctrl.hovering = true;
           clearTimeout(ctrl.resumeTimer);
           ctrl.resumeTimer = setTimeout(() => { ctrl.hovering = false; }, 1200);
         }
-        // Reset dragMoved on next microtask so click handler can inspect it
-        setTimeout(() => { ctrl.dragMoved = false; }, 40);
       };
-      elUnitTrack.addEventListener('pointerup', endDrag);
-      elUnitTrack.addEventListener('pointercancel', endDrag);
+      window.addEventListener('pointerup', endDrag);
+      window.addEventListener('pointercancel', endDrag);
 
       // Horizontal wheel scrolling support when hovering over marquee
       elUnitTrack.addEventListener('wheel', (e) => {
@@ -1616,7 +1625,7 @@
 
     $$('.unit-card-pill').forEach(pill => {
       pill.addEventListener('click', (e) => {
-        if (elUnitTrack._marqueeCtrl?.dragMoved) {
+        if (e.detail > 0 && elUnitTrack.classList.contains('is-marquee') && elUnitTrack._marqueeCtrl?.dragMoved) {
           e.preventDefault();
           e.stopPropagation();
           return;

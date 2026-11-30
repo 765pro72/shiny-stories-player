@@ -138,12 +138,19 @@
     // Reuse precisely the existing CSS box, including cover/contain cropping.
     // Changing the canvas pixel buffer must never change model coordinates.
     function syncSize() {
-      
+      const style = getComputedStyle(source);
       output.style.cssText = source.style.cssText;
       output.style.pointerEvents = 'none';
       output.style.opacity = '1';
       output.style.display = state.active ? 'block' : 'none';
-      if (fill) Object.assign(output.style, { position: 'absolute', inset: '0', transform: 'none', width: '100%', height: '100%', objectFit: getComputedStyle(source).objectFit || 'contain' });
+      output.style.objectFit = style.objectFit === 'fill' ? 'contain' : style.objectFit;
+      output.style.objectPosition = style.objectPosition;
+      if (fill) {
+        Object.assign(output.style, { position: 'absolute', inset: '0', transform: 'none', width: '100%', height: '100%' });
+      } else {
+        output.style.width = style.width;
+        output.style.height = style.height;
+      }
     }
     function calcNativeRes() {
       const lw = app.screen?.width || 1136;
@@ -156,22 +163,17 @@
       const targetW = Math.max(window.innerWidth || 1920, 1920) * dpr;
       return Math.min(3.375, 3840 / lw, Math.max(1, targetW / lw, 2560 / lw));
     }
-    let _inResizeSync = false;
     function applyStageResolution(targetRes) {
-      if (!fill || _inResizeSync || (app.screen?.width || 0) < 640) return;
+      if (!fill || (app.screen?.width || 0) < 640) return;
       try {
         const lw = app.screen?.width, lh = app.screen?.height;
         if (!lw || !lh) return;
         if (Math.abs((renderer.resolution || 1) - targetRes) < 0.02) return;
+        const { width, height } = source.style;
         renderer.resolution = targetRes;
         renderer.resize(lw, lh);
-        if (fill) {
-          source.style.width = '100%';
-          source.style.height = '100%';
-        } else {
-          _inResizeSync = true;
-          try { window.dispatchEvent(new Event('resize')); } finally { _inResizeSync = false; }
-        }
+        source.style.width = width;
+        source.style.height = height;
         if (app.ticker && !app.ticker.started) app.render();
       } catch {}
     }
@@ -241,7 +243,7 @@
       } catch (error) { if (token === generation && !destroyed) fallback(error.message || '超分无法启动'); }
     }
     function syncOutputSize() {
-      if (state.effectiveMode === 'off' && !destroyed && !_inResizeSync) applyStageResolution(calcNativeRes());
+      if (state.effectiveMode === 'off' && !destroyed) applyStageResolution(calcNativeRes());
       syncSize();
     }
     function postrender() {
