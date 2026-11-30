@@ -537,7 +537,7 @@
       btn.append(pic, label);
       btn.addEventListener('click', () => {
         applyIdol(idol, true);
-        elIdolDrawer.hidden = true;
+        closeAllDrawers();
         spawnSparkles(8);
       });
       elIdolGrid.appendChild(btn);
