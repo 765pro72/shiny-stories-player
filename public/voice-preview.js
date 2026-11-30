@@ -225,20 +225,23 @@
     const avail = model.spineData.animations.map(a => a.name);
     
     // 0. Check voice entry's own official animations directly
-    if (v.animations?.length) {
+    const hasOriginalAnimations = entry => entry?.animations?.length &&
+      !(entry.animations.length === 1 && entry.animations[0] === 'wait1' &&
+        /mypage_casting_voice_/.test(entry.path || entry.key || v.key || ''));
+    if (hasOriginalAnimations(v)) {
       const body = v.animations.find(a => a && !a.startsWith('face_') && !a.startsWith('lip_') && a !== 'blank' && avail.includes(a));
       const face = v.animations.find(a => a && a.startsWith('face_') && avail.includes(a));
       const lip = v.lip && avail.includes(v.lip) ? v.lip : 'lip_smile';
-      return { body, face, lip, isNative: true };
+      if (body || face) return { body, face, lip, isNative: true };
     }
 
     // 1. Check exact catalog metadata
     const known = [...(current?.voices || []), ...(current?.castingVoices || []), ...(current?.outfits?.flatMap(o => o.homeVoices || []) || [])].find(x => x.path === v.key);
-    if (known?.animations?.length) {
+    if (hasOriginalAnimations(known)) {
       const body = known.animations.find(a => a && !a.startsWith('face_') && !a.startsWith('lip_') && a !== 'blank' && avail.includes(a));
       const face = known.animations.find(a => a && a.startsWith('face_') && avail.includes(a));
       const lip = known.lip && avail.includes(known.lip) ? known.lip : 'lip_smile';
-      return { body, face, lip, isNative: true };
+      if (body || face) return { body, face, lip, isNative: true };
     }
 
     // 2. Intelligent semantic inference from filename, title, original and translation text
@@ -314,7 +317,9 @@
     bindLip(audio, anim?.lip);
 
     const actionDesc = (userAction || anim?.body) ? ` · 动作 [${label(userAction || anim?.body)}]` : '';
-    $('#previewStatus').textContent = anim?.isNative 
+    $('#previewStatus').textContent = userAction || userFace
+      ? '原声播放中 · 手动指定' + actionDesc
+      : anim?.isNative
       ? `原声播放中 · 原版专属动作${actionDesc}` 
       : `原声播放中 · 智能匹配动作${actionDesc}`;
   }

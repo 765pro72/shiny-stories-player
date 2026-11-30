@@ -1504,7 +1504,7 @@
             </h3>
             <div style="display:flex;gap:8px;align-items:center;margin-top:4px;flex-wrap:wrap;">
               <span class="ph-morning-streak-badge" id="phMornStreakBadge">🔥 晨间连击 ${streak} 天${checkedToday ? ' (今日已打卡)' : ''}</span>
-              <small style="color:#94a3b8;font-size:11px;">直接点击舞台推进对话与 3 选 1 互动</small>
+              <small class="ph-morning-hint">直接点击舞台推进对话与 3 选 1 互动</small>
             </div>
           </div>
           <div class="ph-morning-head-actions">
@@ -2185,7 +2185,7 @@
         <button type="button" class="mh-item" data-act="ministage">
           <span class="mh-ico">🎭</span>
           <span class="mh-txt"><strong>283 迷你排练室 &amp; 5人 LIVE 小剧场</strong><small>官方两头身 5 人编队、培育排练与 LIVE 应援</small></span>
-          <span class="mh-badge" style="background:rgba(244,114,182,0.24);color:#fbcfe8;border-color:rgba(244,114,182,0.45);">小人</span>
+          <span class="mh-badge mh-badge--ministage">小人</span>
         </button>
         <button type="button" class="mh-item" data-act="pack4k">
           <span class="mh-ico">💎</span>

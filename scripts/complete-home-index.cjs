@@ -17,7 +17,7 @@ for(const key of models){
 for(const key of voices){const m=key.match(/^sounds\/voice\/characters\/(\d+)\/(.+)\.m4a$/);if(!m)continue;const p=role(m[1]);if(!p)continue;
  const costume=m[2].match(/^mypage_(\d{10})_([12])_(\d+)$/),casting=/^mypage_casting_voice_/.test(m[2]);
  if(!costume&&!casting)continue;
- const voice={id:m[2],label:casting?'扮演专属主页语音 · '+m[2].split('_').pop():'服装专属主页语音 · '+costume[3],path:key,homeVoice:!casting,manualOnly:casting,nativeHome:true,original:'',translation:'',animations:['wait1'],requiredTrust:0};
+ const voice={id:m[2],label:casting?'扮演专属主页语音 · '+m[2].split('_').pop():'服装专属主页语音 · '+costume[3],path:key,homeVoice:!casting,manualOnly:casting,nativeHome:!casting,original:'',translation:'',animations:casting?[]:['wait1'],requiredTrust:0};
  if(casting){p.castingVoices??=[];if(!p.castingVoices.some(v=>v.id===voice.id)){p.castingVoices.push(voice);castingVoices++}queue.add(key)}
  else for(const o of p.outfits.filter(o=>o.id===costume[1]&&(o.path.includes('stand_costume')?'2':'1')===costume[2])){o.homeVoices??=[];if(!o.homeVoices.some(v=>v.id===voice.id)){o.homeVoices.push(voice);costumeVoices++}queue.add(key)}
 }
