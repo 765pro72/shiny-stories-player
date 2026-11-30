@@ -1,6 +1,7 @@
 class TrackManager {
     constructor(app) {
         this._tracks = [];
+        this._playedPath = [];
         this._current = 0;
         this._nextLabel = null;
         this._stopTrackIndex = -1;
@@ -29,6 +30,32 @@ class TrackManager {
 
     set setTrack(tracks) {
         this._tracks = tracks;
+        this._playedPath = [];
+    }
+
+    seekToTrack(index) {
+        if (!Number.isInteger(index) || index < 0 || index >= this._tracks.length) return false;
+        const visited = this._playedPath.lastIndexOf(index);
+        const path = visited >= 0
+            ? this._playedPath.slice(0, visited)
+            : Array.from({ length: index }, (_, i) => i);
+        clearTimeout(this._renderQueued);
+        this._renderQueued = null;
+        clearTimeout(this._timeoutToClear);
+        this._timeoutToClear = null;
+        this._autoTimer = false;
+        clearInterval(this._textManager._typingEffect);
+        this._textManager._typingEffect = null;
+        this._soundManager.stopVoice();
+        this._selectManager.reset();
+        this._spineManager.restoreFromTracks(this._tracks, path);
+        this._playedPath = path;
+        this._current = index;
+        this._nextLabel = null;
+        this._stopped = false;
+        this._selecting = false;
+        this._app.stage.interactive = true;
+        return true;
     }
 
     set setTranslateJson(json) {
@@ -180,6 +207,7 @@ class TrackManager {
             charAnim1Loop, charAnim2Loop, charAnim3Loop, charAnim4Loop, charAnim5Loop, charLipAnim, lipAnimDuration, charEffect,
             effectLabel, effectTarget, effectValue, waitType, waitTime, translated_text } = this.currentTrack;
 
+        this._playedPath.push(this._current);
         if(text)this._soundManager.stopVoice();
         this._bgManager.processBgByInput(bg, bgEffect, bgEffectTime, this._fastForwardMode);
         this._fgManager.processFgByInput(fg, fgEffect, fgEffectTime, this._fastForwardMode);

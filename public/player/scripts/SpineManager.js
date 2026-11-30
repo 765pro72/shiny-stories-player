@@ -40,8 +40,31 @@ class SpineManager {
         }
     }
 
+    restoreFromTracks(tracks, path) {
+        clearTimeout(this._timeoutToClear);
+        this._timeoutToClear = null;
+        this._keepsLipAnimation = false;
+        this._replacingLipTrack = null;
+        this._lipTrack = null;
+        for (const spine of this._spineMap.values()) {
+            TweenMax.killTweensOf(spine);
+            spine.destroy({ children: true, texture: false, baseTexture: false });
+        }
+        this.reset();
+        for (const index of path) {
+            const t = tracks[index];
+            if (!t?.charLabel) continue;
+            this.processSpineByInput(
+                t.charLabel, t.charId, t.charCategory, t.charPosition, t.charScale,
+                t.charAnim1, t.charAnim2, t.charAnim3, t.charAnim4, t.charAnim5,
+                t.charAnim1Loop, t.charAnim2Loop, t.charAnim3Loop, t.charAnim4Loop, t.charAnim5Loop,
+                null, null, t.charEffect, true, true
+            );
+        }
+    }
+
     processSpineByInput(charLabel, charId, charCategory, charPosition, charScale, charAnim1, charAnim2, charAnim3, charAnim4, charAnim5,
-        charAnim1Loop, charAnim2Loop, charAnim3Loop, charAnim4Loop, charAnim5Loop, charLipAnim, lipAnimDuration, charEffect, isFastForward) {
+        charAnim1Loop, charAnim2Loop, charAnim3Loop, charAnim4Loop, charAnim5Loop, charLipAnim, lipAnimDuration, charEffect, isFastForward, restoring = false) {
         if (!charLabel) { return; }
         if (charId) {
             this._currSpine[charLabel] = {
@@ -49,14 +72,19 @@ class SpineManager {
                 currCharCategory: this.spineAlias[charCategory] ?? 'stand'
             };
         }
-        let { currCharId, currCharCategory } = this._currSpine[charLabel];
+        const model = this._currSpine[charLabel];
+        if (!model) return;
+        let { currCharId, currCharCategory } = model;
         let char_uid = `${charLabel}_${currCharId}_${currCharCategory}`;
         if (!this._spineMap.has(char_uid)) {
-            this._spineMap.set(char_uid, new PIXI.spine.Spine(this._loader.resources[char_uid].spineData));
+            const resource = this._loader.resources[char_uid];
+            if (!resource?.spineData) return;
+            this._spineMap.set(char_uid, new PIXI.spine.Spine(resource.spineData));
             this._spineMap.get(char_uid).alpha = 1;
         }
 
-        this._container.addChild(this._spineMap.get(char_uid));
+        const thisSpine = this._spineMap.get(char_uid);
+        if (thisSpine.parent !== this._container) this._container.addChild(thisSpine);
 
         charAnim1Loop = charAnim1Loop === undefined ? true : charAnim1Loop;
         charAnim2Loop = charAnim2Loop === undefined ? true : charAnim2Loop;
@@ -64,8 +92,6 @@ class SpineManager {
         charAnim4Loop = charAnim4Loop === undefined ? true : charAnim4Loop;
         charAnim5Loop = charAnim5Loop === undefined ? true : charAnim5Loop;
         charLipAnim = charLipAnim === undefined ? false : charLipAnim;
-
-        let thisSpine = this._spineMap.get(char_uid);
 
         try {
             thisSpine.skeleton.setSkinByName('normal');
@@ -76,19 +102,29 @@ class SpineManager {
 
         if (charPosition) {
             thisSpine.position.set(charPosition.x, charPosition.y);
-            this._container.setChildIndex(thisSpine, this._container.children.length <= charPosition.order ? this._container.children.length - 1 : charPosition.order);
+            const order = charPosition.order ?? 0;
+            this._container.setChildIndex(thisSpine, Math.max(0, Math.min(order, this._container.children.length - 1)));
         }
 
         if (charScale) {
             thisSpine.scale = charScale;
         }
 
-        if (charEffect) {
-            if (charEffect.type == "from") { thisSpine.alpha = 1; }
-            if (charEffect?.x) { charEffect.x += thisSpine.x; }
-            if (charEffect?.y) { charEffect.y += thisSpine.y; }
-            if (isFastForward) { charEffect.time = 50; }
-            Utilities.fadingEffect(thisSpine, charEffect, isFastForward);
+        if (charEffect && restoring) {
+            if (charEffect.type === 'fade_out') thisSpine.alpha = 0;
+            if (charEffect.type === 'from' && charEffect.alpha != null) thisSpine.alpha = 1;
+            if (charEffect.type === 'to') {
+                if (charEffect.alpha != null) thisSpine.alpha = Number(charEffect.alpha);
+                thisSpine.x += charEffect.x ?? 0;
+                thisSpine.y += charEffect.y ?? 0;
+            }
+        } else if (charEffect) {
+            const effect = { ...charEffect };
+            if (effect.type === 'from') thisSpine.alpha = 1;
+            if (effect.x !== undefined) effect.x += thisSpine.x;
+            if (effect.y !== undefined) effect.y += thisSpine.y;
+            if (isFastForward) effect.time = 50;
+            Utilities.fadingEffect(thisSpine, effect, isFastForward);
         }
 
         if (charAnim1) {
