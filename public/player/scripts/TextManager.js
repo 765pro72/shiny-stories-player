@@ -26,6 +26,14 @@ class TextManager {
         return this._typingEffect;
     }
 
+    finishTyping() {
+        if (!this._typingEffect) return false;
+        clearInterval(this._typingEffect);
+        this._typingEffect = null;
+        this.textObj.text = this._fullDisplayText;
+        return true;
+    }
+
     reset(clear = true) {
         clearInterval(this._typingEffect);this._typingEffect=null;
         this._container.removeChildren(0, this._container.children.length);
@@ -75,11 +83,8 @@ class TextManager {
             speakerObj.position.set(260, 462);
         }
 
-        if (translated_text) {
-            this._currentText.jp = text;
-            this._currentText.zh = translated_text;
-            text = this._languageType === 1 ? translated_text : text;
-        }
+        this._currentText = { jp: text, zh: translated_text || text };
+        if (this._languageType === 1) text = this._currentText.zh;
 
         let family = translated_text && this._languageType === 1 ? zhcnFont : usedFont;
         const textStyle = new PIXI.TextStyle({
