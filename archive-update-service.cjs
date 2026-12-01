@@ -210,8 +210,15 @@ function createArchiveUpdateService({ overrideRoot, cacheRoot, userRoot, onAppli
   function resolvePublic(relKey) {
     try {
       if (!fs.existsSync(publicOverrideDir)) return null;
-      const fp = safeResolveUnder(publicOverrideDir, normalizeEntryName(relKey));
-      if (fs.existsSync(fp) && fs.statSync(fp).isFile()) return fp;
+      const norm = normalizeEntryName(relKey);
+      const fp = safeResolveUnder(publicOverrideDir, norm);
+      if (fs.existsSync(fp) && fs.statSync(fp).isFile()) {
+        const builtinFp = path.join(__dirname, 'public', ...norm.split('/'));
+        if (fs.existsSync(builtinFp) && fs.statSync(builtinFp).mtimeMs >= fs.statSync(fp).mtimeMs) {
+          return null; // 内置版本更新时优先使用新版内置文件，不被旧覆盖包挡住
+        }
+        return fp;
+      }
     } catch {}
     return null;
   }

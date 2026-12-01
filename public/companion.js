@@ -646,7 +646,27 @@
     syncWindowSizeForDrawers();
   });
 
-  $('#btnAiChat')?.addEventListener('click', () => {
+  const elQuickBar = $('#cmpQuickBar');
+  const elQuickInput = $('#cmpQuickInput');
+  const btnQuickMic = $('#btnQuickMic');
+
+  const toggleQuickBar = (forceOpen) => {
+    if (!elQuickBar) return;
+    const open = forceOpen !== undefined ? !!forceOpen : elQuickBar.hidden;
+    if (open) {
+      closeAllDrawers();
+      elQuickBar.hidden = false;
+      syncWindowSizeForDrawers();
+      setTimeout(() => elQuickInput?.focus(), 50);
+    } else {
+      elQuickBar.hidden = true;
+      syncWindowSizeForDrawers();
+    }
+  };
+
+  $('#btnAiChat')?.addEventListener('click', () => toggleQuickBar());
+
+  $('#btnQuickHistory')?.addEventListener('click', () => {
     const willOpen = elChatDrawer.hidden;
     closeAllDrawers();
     elChatDrawer.hidden = !willOpen;
@@ -737,10 +757,10 @@
     playChibiAnim(cands, false, true);
   };
 
-  const sendFusedChat = async () => {
-    const prompt = String(elChatInput?.value || '').trim();
+  const sendFusedChat = async (overrideText) => {
+    const prompt = String(overrideText !== undefined ? overrideText : (elChatInput?.value || '')).trim();
     if (!prompt) return;
-    elChatInput.value = '';
+    if (overrideText === undefined && elChatInput) elChatInput.value = '';
     unansweredProactive = 0;
     chatHistory.push({ role: 'user', text: prompt });
     saveChat();
@@ -797,8 +817,110 @@
     spawnSparkles(6);
     if (ttsCfg.enabled) speakText(reply);
   };
-  $('#btnChatSend')?.addEventListener('click', sendFusedChat);
+  $('#btnChatSend')?.addEventListener('click', () => sendFusedChat());
   elChatInput?.addEventListener('keydown', e => { if (e.key === 'Enter') sendFusedChat(); });
+  const sendQuick = () => {
+    const txt = String(elQuickInput?.value || '').trim();
+    if (!txt) return;
+    elQuickInput.value = '';
+    sendFusedChat(txt);
+  };
+  $('#btnQuickSend')?.addEventListener('click', sendQuick);
+  elQuickInput?.addEventListener('keydown', e => { if (e.key === 'Enter') sendQuick(); });
+
+  // 麦克风语音对话（优先 SpeechRecognition，兜底 MediaRecorder + /api/shinsekai/stt）
+  (() => {
+    if (!btnQuickMic) return;
+    let rec = null, mediaRec = null, mediaChunks = [], listening = false;
+    const stopRec = () => {
+      listening = false;
+      btnQuickMic.classList.remove('is-recording');
+      btnQuickMic.textContent = '🎙️';
+      try { rec?.stop?.(); } catch {}
+      try { if (mediaRec && mediaRec.state !== 'inactive') mediaRec.stop(); } catch {}
+    };
+    const startFallbackMedia = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaChunks = [];
+        mediaRec = new MediaRecorder(stream);
+        listening = true;
+        btnQuickMic.classList.add('is-recording');
+        btnQuickMic.textContent = '⏹';
+        elBubbleText.textContent = '🎙️ 正在录音中，说完再点一次 ⏹ 结束…';
+        showBubbleBriefly(8000);
+        mediaRec.ondataavailable = ev => { if (ev.data?.size) mediaChunks.push(ev.data); };
+        mediaRec.onstop = async () => {
+          stream.getTracks().forEach(t => t.stop());
+          const blob = new Blob(mediaChunks, { type: mediaRec.mimeType || 'audio/webm' });
+          const reader = new FileReader();
+          reader.onloadend = async () => {
+            elBubbleText.textContent = '正在语音转文字…';
+            showBubbleBriefly(5000);
+            try {
+              const base = String(aiCfg.baseUrl || elAiUrl?.value || '').trim().replace(/\/+$/, '');
+              const key = String(aiCfg.apiKey || elAiKey?.value || '').trim();
+              const r = await fetch('/api/shinsekai/stt', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  audioBase64: reader.result,
+                  mimeType: blob.type,
+                  connection: base ? { baseURL: base, apiKey: key } : undefined
+                })
+              });
+              const d = await r.json();
+              if (!r.ok || !d.ok) throw new Error(d.error || '语音识别失败');
+              if (d.text) sendFusedChat(d.text);
+            } catch (e) {
+              elBubbleText.textContent = '语音输入提示：' + e.message;
+              showBubbleBriefly(5200);
+            }
+          };
+          reader.readAsDataURL(blob);
+        };
+        mediaRec.start();
+      } catch (e) {
+        elBubbleText.textContent = '无法打开麦克风：' + e.message;
+        showBubbleBriefly(4600);
+        stopRec();
+      }
+    };
+    btnQuickMic.addEventListener('click', () => {
+      if (listening) return stopRec();
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SR) {
+        try {
+          rec = new SR();
+          rec.lang = 'zh-CN';
+          rec.interimResults = false;
+          rec.maxAlternatives = 1;
+          listening = true;
+          btnQuickMic.classList.add('is-recording');
+          btnQuickMic.textContent = '⏹';
+          elBubbleText.textContent = '🎙️ 我在听着呢，请直接说话…';
+          showBubbleBriefly(8000);
+          rec.onresult = ev => {
+            const text = ev.results?.[0]?.[0]?.transcript || '';
+            stopRec();
+            if (text.trim()) sendFusedChat(text.trim());
+          };
+          rec.onerror = ev => {
+            stopRec();
+            if (ev.error === 'network' || ev.error === 'service-not-allowed') startFallbackMedia();
+            else {
+              elBubbleText.textContent = '语音未识别到内容（' + ev.error + '）';
+              showBubbleBriefly(3600);
+            }
+          };
+          rec.onend = () => { if (listening) stopRec(); };
+          rec.start();
+          return;
+        } catch {}
+      }
+      startFallbackMedia();
+    });
+  })();
   $('#btnChatClear')?.addEventListener('click', () => { chatHistory = []; saveChat(); renderChatLog(); });
   $('#btnChatConfig')?.addEventListener('click', () => { closeAllDrawers(); elTtsDrawer.hidden = false; syncWindowSizeForDrawers(); });
 
@@ -1213,16 +1335,24 @@
     return /sales_tea|visual_|radio_|ok_down|ng_down|tour_down/.test(name);
   }
 
-  function playChibiAnim(candidates, loop = true, returnToIdle = false) {
+  let currentChibiAnim = '';
+
+  function playChibiAnim(candidates, loop = true, returnToIdle = false, speed = null) {
     if (!chibiSpine || !chibiAnims.length) return false;
     const hit = candidates.find(name => chibiAnims.includes(name));
     if (!hit) return false;
     try {
+      currentChibiAnim = hit;
+      // 交互动作或音乐舞步用 1.0 原速，常规待机/坐姿用 0.55 舒缓节奏，彻底告别高频多动症晃动
+      chibiSpine.state.timeScale = speed !== null ? speed : (chibiMusicPlaying || !loop ? 1.0 : 0.55);
       chibiSpine.state.setAnimation(0, hit, loop);
-      if (chibiStool) chibiStool.visible = (hit === 'sales_tea');
+      if (chibiStool) chibiStool.visible = false; // 按用户要求去掉未对齐椅子，直接虚空坐
       if (returnToIdle && !loop) {
         const idleName = pickIdleAnimName();
-        if (idleName) chibiSpine.state.addAnimation(0, idleName, true, 0);
+        if (idleName) {
+          const entry = chibiSpine.state.addAnimation(0, idleName, true, 0);
+          if (entry) entry.timeScale = chibiMusicPlaying ? 1.0 : 0.55;
+        }
       }
       return true;
     } catch { return false; }
@@ -1233,9 +1363,7 @@
       return ['live_dance_01', 'live_dance_02', 'live_dance_04', 'dance_ok', 'vocal_ok', 'wait']
         .find(n => chibiAnims.includes(n)) || 'wait';
     }
-    // 待机时只挑选纯正站立待机动作，彻底杜绝空中虚空坐姿
-    return ['wait', 'wait_01', 'talk_wait', 'dance_wait', 'vocal_wait', 'photo_wait']
-      .find(n => chibiAnims.includes(n)) || chibiAnims.find(n => !isSittingAnim(n)) || chibiAnims[0] || 'wait';
+    return ['wait', 'wait_01', 'talk_wait'].find(n => chibiAnims.includes(n)) || chibiAnims[0] || 'wait';
   }
 
   function loadChibiModel(modelPath) {
@@ -1284,6 +1412,8 @@
       app.stage.addChild(spine);
 
       const idleName = pickIdleAnimName();
+      currentChibiAnim = idleName;
+      spine.state.timeScale = chibiMusicPlaying ? 1.0 : 0.55;
       if (idleName) spine.state.setAnimation(0, idleName, true);
       try { spine.update(0.016); } catch {}
 
@@ -1302,10 +1432,7 @@
         scale: sc
       };
 
-      chibiStool = new PIXI.Graphics();
-      drawStudioStool(chibiStool, cw * 0.5, ch * 0.90, bh * fit);
-      chibiStool.visible = (idleName === 'sales_tea');
-      app.stage.addChildAt(chibiStool, 0);
+      chibiStool = null;
 
       app.ticker.add(() => {
         if (!chibiSpine) return;
@@ -1528,21 +1655,22 @@
     });
   } catch {}
 
-  // Gentle idle behavior after 25s without interaction: play official standing poses & stage actions
+  // 丰富姿势自然轮换（去椅子虚空坐 + 舒缓节奏不乱晃）：每 26 秒自然切换不同姿势
+  let lastPoseSwitchAt = Date.now();
   setInterval(() => {
     if (getChibiMode() === 'avatar' || !chibiSpine || chibiMusicPlaying) return;
-    if (Date.now() - lastInteractAt > 25000 && !isIdleMotion) {
-      isIdleMotion = true;
-      // 严禁任何虚空坐姿（补妆、广播、趴下等），只在安全站姿和舞台表演动作中挑选
-      const pool = ['talk_wait', 'photo_ok', 'photo_ok_01', 'photo_ok_02', 'photo_wait', 'pr', 'vocal_wait', 'dance_wait', 'channel', 'shop', 'wait']
-        .filter(n => chibiAnims.includes(n) && !isSittingAnim(n));
+    const now = Date.now();
+    if (now - lastInteractAt > 18000 && now - lastPoseSwitchAt > 26000) {
+      const pool = ['wait', 'talk_wait', 'sales_tea', 'visual_wait', 'photo_ok', 'pr', 'vocal_wait', 'dance_wait', 'radio_wait', 'photo_wait']
+        .filter(n => chibiAnims.includes(n) && n !== currentChibiAnim);
       const pick = pool.length ? pool[Math.floor(Math.random() * pool.length)] : '';
       if (pick) {
-        const keepLoop = pick.endsWith('_wait');
-        playChibiAnim([pick], keepLoop, !keepLoop);
+        lastPoseSwitchAt = now;
+        const keepLoop = (pick === 'wait' || pick === 'sales_tea' || pick.endsWith('_wait'));
+        playChibiAnim([pick], keepLoop, !keepLoop, 0.55);
       }
     }
-  }, 5000);
+  }, 6000);
 
   fetch('/data/chibi-catalog.json')
     .then(r => (r.ok ? r.json() : []))
@@ -1619,12 +1747,7 @@
 
   try {
     window.desktop?.onCompanionQuickChat?.(() => {
-      closeAllDrawers();
-      if (elChatDrawer) {
-        elChatDrawer.hidden = false;
-        syncWindowSizeForDrawers();
-        setTimeout(() => elChatInput?.focus(), 60);
-      }
+      toggleQuickBar(true);
     });
   } catch {}
 

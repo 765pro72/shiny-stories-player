@@ -5,6 +5,10 @@
  let rawKey = (params.get('key') || params.get('story') || '').trim();
  if (rawKey && !rawKey.endsWith('.json')) rawKey += '.json';
  const key = rawKey;
+ const webRoom = document.documentElement.dataset.webPlayer === '1' ? params.get('webRoom') : '';
+ if(webRoom==='guest'){
+  for(const type of ['pointerdown','click','keydown']) document.addEventListener(type,event=>event.stopImmediatePropagation(),true);
+ }
  const isBirthday = params.get('birthday') === 'true';
  if (window.self !== window.top) document.body.classList.add('in-iframe');
 
@@ -166,7 +170,10 @@
   const speaker=p._scenarioPlayer.controlSpeaker.bind(p._scenarioPlayer);const producerRe=/^(?:制作人|製作人|プロデューサー|producer|p)(?:[（(].*[）)])?$/i;let producerName='';try{producerName=(localStorage.getItem('shiny.producerName')||'').trim()}catch(e){}const speakerLabel=name=>{const text=names[name]||name;return producerName&&producerRe.test(String(text).replace(/[\s\u3000]/g,''))?producerName:text};p._scenarioPlayer.controlSpeaker=name=>speaker(speakerLabel(name));
   const playTrack = p._playTrack.bind(p);
   p._playTrack = track => {
-   playedPath.push(p._trackManager._current);
+   const index=p._trackManager._current;
+   const earlier=webRoom==='host' ? playedPath.slice(-1024) : null;
+   playedPath.push(index);
+   if(webRoom==='host' && (track.text || track.select)) emit('web-room-track',{track:index,history:earlier});
    return playTrack(track);
   };
   const log = p._scenarioLogLayer;
@@ -259,6 +266,7 @@
   app=new PIXI.Application({width:1136,height:640,resolution:_sRes,autoDensity:true,antialias:true,backgroundColor:0x211b26});app.view.id='ShinyColors';document.body.append(app.view);resize();mountQuality();
   player=new AdvPlayer(app,{masterVolume:volume});window.player=player;configurePlayer();app.stage.addChild(player.stageObj);applyFont();
   app.ticker.add(delta=>{if(!disposed)player.update(delta)});started=true;player.start(tracks);setVolume(volume);unlockAudio();
+  if(webRoom==='guest')emit('web-room-ready');
   status('准备完成 · 翻译：'+(translation.translator||'暂无汉化')+(translation.additionalSources?.length?' · 补译来源：'+translation.additionalSources.map(s=>s.credit).join('、'):'')+(errors.length?' · '+errors.length+' 个辅助或音频资源未加载':''));if(!ended)$('#loading').style.display='none';
  }
  const activateStandby=new Promise(resolve=>addEventListener('message',e=>{
@@ -419,6 +427,11 @@
   }catch{}
   return false;
  }
+ if(webRoom==='guest') window.addEventListener('message',event=>{
+  if(event.origin!==location.origin||event.source!==parent||event.data?.type!=='web-room-jump'||!started)return;
+  const {track,history}=event.data.value||{};
+  if(Array.isArray(history))jumpToTrack(track,history);
+ });
  window.ScenarioBridge={get player(){return player},get tracks(){return tracks},get raw(){return raw},get lastRows(){return lastRows},get names(){return names},get key(){return key},get language(){return language},get history(){return history},get started(){return started},get ended(){return ended},next,setAuto,jumpToTrack,selectActiveOption,inspect:()=>({engine:'ShinyScenarioViewer',commit:'66e8d76',key,language,started,ended,volume,current:player?._trackManager?._current,state:player?._state,error:player?._fatalError?.message||null,characters:player?._characterStage._spineMap.size||0})};
  init().catch(fail);
 })();

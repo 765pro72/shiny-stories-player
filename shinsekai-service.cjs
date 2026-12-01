@@ -285,6 +285,29 @@ function createShinsekaiService({ dataRoot, userData, base, fetch: fetcher = glo
   let lanServer = null;
   let lanPort = 0;
   let lanToken = '';
+  let detailedProfiles = {};
+
+  function loadDetailedProfiles() {
+    if (Object.keys(detailedProfiles).length) return detailedProfiles;
+    const candidates = [
+      path.join(base || __dirname, 'data', 'idol-profiles-detailed.json'),
+      path.join(__dirname, 'data', 'idol-profiles-detailed.json')
+    ];
+    for (const fp of candidates) {
+      try {
+        if (fs.existsSync(fp)) {
+          detailedProfiles = JSON.parse(fs.readFileSync(fp, 'utf8'));
+          break;
+        }
+      } catch {}
+    }
+    return detailedProfiles;
+  }
+
+  function getIdolProfile(idolId) {
+    const map = loadDetailedProfiles();
+    return map[String(idolId)] || null;
+  }
 
   function storeDir() {
     const root = userData || (typeof dataRoot === 'function' ? dataRoot() : dataRoot) || path.join(base || __dirname, 'data');
@@ -475,8 +498,26 @@ function createShinsekaiService({ dataRoot, userData, base, fetch: fetcher = glo
       auto: '根据对话和画面自然切换语气。'
     };
 
+    const profile = getIdolProfile(idolId);
+    const profileBlock = profile
+      ? [
+          `\n【角色详细初始设定（官方与社区考据）】`,
+          `姓名：${profile.name}（${profile.jpName}） | 组合：${profile.unit} | CV：${profile.cv}`,
+          `资料：${profile.age}岁 · 身高${profile.height} · ${profile.bloodType} · ${profile.birthday}（${profile.zodiac}） · 出身${profile.hometown}`,
+          `第一人称：${profile.firstPerson} | 对制作人称呼：${profile.callProducer}`,
+          `说话风格与口癖：${profile.speechStyle}`,
+          `深层性格与反差：${profile.personality}`,
+          `兴趣特长：${profile.hobbies} / ${profile.skills}`,
+          `人际羁绊：${profile.relationships}`,
+          Array.isArray(profile.initialMemories) && profile.initialMemories.length
+            ? `核心初始记忆：\n${profile.initialMemories.map(x => '- ' + x).join('\n')}`
+            : ''
+        ].filter(Boolean).join('\n')
+      : '';
+
     const systemPrompt = [
-      `你是《偶像大师 闪耀色彩》283 事务所所属偶像「${idolName}」（所属组合：${idolUnit}）。`,
+      `你是《偶像大师 闪耀色彩》283 事务所所属偶像「${profile?.name || idolName}」（所属组合：${profile?.unit || idolUnit}）。`,
+      profileBlock,
       `与你对话的是「${persona.name || '制作人'}」（称呼：${persona.title || '制作人先生'}${persona.likes ? '，喜好：' + persona.likes : ''}${persona.bio ? '，备注：' + persona.bio : ''}）。`,
       `当前好感度：${rel.affinity}/100（阶段：${getAffinityStage(rel.affinity)}${rel.note ? '；关系备注：' + rel.note : ''}）。请贴合该亲密度阶段回复，切忌油腻或人设崩塌。`,
       `\n【长期记忆（检索命中）】\n${memBlock}`,
@@ -779,6 +820,43 @@ function createShinsekaiService({ dataRoot, userData, base, fetch: fetcher = glo
           writeStore('sessions', sessions);
           return sendJson(res, 200, { ok: true });
         }
+      }
+
+      if (p === '/api/shinsekai/profile' && req.method === 'GET') {
+        const idolId = u.searchParams.get('idolId') || '';
+        const profiles = loadDetailedProfiles();
+        if (idolId) {
+          return sendJson(res, 200, { ok: true, profile: profiles[String(idolId)] || null });
+        }
+        return sendJson(res, 200, { ok: true, profiles });
+      }
+
+      if (p === '/api/shinsekai/stt' && req.method === 'POST') {
+        const body = await readJsonBody(req, 12 * 1024 * 1024);
+        const audioB64 = String(body.audioBase64 || '');
+        const mime = String(body.mimeType || 'audio/webm');
+        if (!audioB64) return sendJson(res, 400, { ok: false, error: '未收到录音数据' });
+        const aiMemory = require('./ai-connection-memory.cjs');
+        const conn = aiMemory.resolve(body.connection || {});
+        if (!conn.baseURL || !conn.apiKey) {
+          return sendJson(res, 400, { ok: false, error: '当前环境不支持浏览器离线语音识别，请在设置填入 OpenAI 兼容 API（含 /audio/transcriptions）用于语音转文字。' });
+        }
+        const pure = audioB64.includes(',') ? audioB64.split(',')[1] : audioB64;
+        const buf = Buffer.from(pure, 'base64');
+        const ext = mime.includes('ogg') ? 'ogg' : mime.includes('mp4') ? 'm4a' : mime.includes('wav') ? 'wav' : 'webm';
+        const form = new FormData();
+        form.append('file', new Blob([buf], { type: mime }), `voice.${ext}`);
+        form.append('model', String(body.sttModel || 'whisper-1'));
+        form.append('language', 'zh');
+        const baseUrl = String(conn.baseURL).replace(/\/(chat\/completions|responses|messages)\/?$/, '').replace(/\/$/, '');
+        const r = await fetcher(baseUrl + '/audio/transcriptions', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + conn.apiKey },
+          body: form
+        });
+        const j = await r.json();
+        if (!r.ok) return sendJson(res, 502, { ok: false, error: j.error?.message || ('STT HTTP ' + r.status) });
+        return sendJson(res, 200, { ok: true, text: String(j.text || '').trim() });
       }
 
       if (p === '/api/shinsekai/lan-info' && req.method === 'GET') {

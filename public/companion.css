@@ -39,12 +39,14 @@ html, body {
 
 /* Top Bar — Drag Handle & Utility Controls */
 .cmp-topbar {
-  width: 100%;
+  width: calc(100% - 8px);
+  max-width: 100%;
+  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 4px 7px 4px 10px;
+  gap: 4px;
+  padding: 4px 6px 4px 9px;
   border-radius: 999px;
   background: var(--cmp-glass);
   border: 1px solid var(--cmp-border);
@@ -105,19 +107,24 @@ body.show-controls .cmp-topbar {
 .cmp-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  flex-shrink: 0;
+  gap: 3px;
   -webkit-app-region: no-drag;
 }
 
 .cmp-btn {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  padding: 0;
   border: none;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.08);
   color: #f8fafc;
-  font-size: 12px;
+  font-size: 11px;
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
   align-items: center;
   justify-content: center;
   cursor: pointer;
@@ -952,6 +959,53 @@ body.is-edge-docked-right:not(:hover):not(.has-drawer-open) .cmp-stage {
 html[data-joytrans="1"] .cmp-topbar,
 html[data-joytrans="1"] .cmp-drawer,
 html[data-joytrans="1"] .cmp-bubble {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(15, 23, 42, 0.94);
+}
+
+
+/* ── Minimal Foot Input Capsule & Microphone Pulse ── */
+.cmp-quick-bar {
+  width: calc(100% - 8px);
+  max-width: 100%;
+  margin: 2px auto 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: var(--cmp-glass);
+  border: 1px solid var(--cmp-border);
+  box-shadow: 0 8px 22px rgba(2, 6, 23, 0.38);
+  backdrop-filter: blur(12px);
+  -webkit-app-region: no-drag;
+  z-index: 6;
+}
+.cmp-quick-bar[hidden] { display: none !important; }
+.cmp-quick-bar input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  border: none;
+  outline: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  border-radius: 999px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.cmp-quick-bar input::placeholder { color: rgba(226, 232, 240, 0.65); }
+.cmp-quick-send {
+  background: linear-gradient(135deg, #0ea5e9, #6366f1) !important;
+  color: #fff !important;
+}
+.cmp-btn.is-recording {
+  background: rgba(239, 68, 68, 0.35) !important;
+  color: #fecaca !important;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.75);
+}
+html[data-joytrans="1"] .cmp-quick-bar {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   background: rgba(15, 23, 42, 0.94);

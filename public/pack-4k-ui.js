@@ -4,6 +4,7 @@
   function getDesktop() {
     try {
       if (window.desktop?.get4kPackStatus) return window.desktop;
+      if (window.top.ShinyWeb4k) return window.top.ShinyWeb4k;
       if (window.parent && window.parent !== window && window.parent.desktop?.get4kPackStatus) return window.parent.desktop;
     } catch {}
     return null;
@@ -123,6 +124,8 @@
         btnToggle.textContent = latest.enabled ? '🖼️ 切换为原图' : '✨ 切换为 4K 超清';
         btnToggle.setAttribute('aria-pressed', String(Boolean(latest.enabled)));
       }
+      if (desktop && !desktop.load4kPackArchive && btnArchive) btnArchive.hidden = true;
+      if (window.top.ShinyWeb4k && hintEl && !latest.installed) hintEl.textContent = "请选择已解压的 cache-4k 文件夹，支持静态卡面、Spine 和动态视频。";
       if (!desktop) {
         if (btnArchive) btnArchive.hidden = true;
         if (btnFolder) btnFolder.hidden = true;

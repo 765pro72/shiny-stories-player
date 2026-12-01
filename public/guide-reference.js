@@ -1,7 +1,8 @@
 (async () => {
-  const [ref, cardMedia] = await Promise.all([
-    fetch('/guide-reference.json').then(r => r.json()),
-    fetch('/data/card-media.json').then(r => r.json()).catch(() => [])
+  const [ref, cardMedia, liveCatalog] = await Promise.all([
+    fetch('/guide-reference.json', { cache: 'no-store' }).then(r => r.json()),
+    fetch('/data/card-media.json').then(r => r.json()).catch(() => []),
+    fetch('/data/catalog.json', { cache: 'no-store' }).then(r => r.json()).catch(() => [])
   ]);
 
   const el = (tag, text, cls) => {
@@ -154,8 +155,45 @@
       .toLowerCase();
   }
 
+  function normMatchKey(s) {
+    return String(s || '')
+      .normalize('NFKC')
+      .replace(/[\s\p{P}\p{S}]/gu, '')
+      .replace(/編/g, '篇')
+      .toLowerCase();
+  }
+
+  const liveGroupByNorm = new Map();
+  if (Array.isArray(liveCatalog)) {
+    for (const c of liveCatalog) {
+      for (const rawG of [c.wikiGroup, c.originalGroup, c.group]) {
+        if (!rawG) continue;
+        const g = String(rawG).trim();
+        const bracket = g.match(/【([^】]+)】/);
+        const candidates = [g, bracket ? bracket[1] : '', g.replace(/^【[^】]*】/, '').trim()].filter(Boolean);
+        for (const cand of candidates) {
+          const nk = normMatchKey(cand);
+          if (nk && !liveGroupByNorm.has(nk)) liveGroupByNorm.set(nk, g);
+        }
+      }
+      if (c.title && String(c.title).length >= 4) {
+        const tk = normMatchKey(c.title);
+        const g = String(c.wikiGroup || c.originalGroup || c.group || '').trim();
+        if (tk && g && !liveGroupByNorm.has(tk)) liveGroupByNorm.set(tk, g);
+      }
+    }
+  }
+
   function resolveTimelineLinks(row) {
-    const rawGroups = Array.isArray(row.groups) ? row.groups.filter(Boolean) : [];
+    let rawGroups = Array.isArray(row.groups) ? row.groups.filter(Boolean) : [];
+    if (!rawGroups.length && liveGroupByNorm.size) {
+      const tk = normMatchKey(row.title);
+      const hit = liveGroupByNorm.get(tk);
+      if (hit) {
+        rawGroups = [hit];
+        row.groups = [hit];
+      }
+    }
     if (!rawGroups.length) return [];
     const arcHit = ARC_CANONICAL.find(a => a.re.test(String(row.title || '').trim()) || rawGroups.some(g => a.re.test(String(g).trim())));
     if (arcHit) {
@@ -190,13 +228,8 @@
           item.append(link, el('br'));
         }
       } else {
-        const near = row.near && row.near.length ? row.near : null;
-        const hint = near
-          ? '〔待匹配 · 疑似「' + String(near[0]).replace(/^【/, '').replace(/】.*$/, '') + '」〕'
-          : '〔本地待匹配〕';
-        const span = el('span', row.title + hint, 'unmatched');
+        const span = el('span', row.title + '〔暂未收录 · 更新后自动匹配〕', 'unmatched');
         span.dataset.timelineKey = `${row.date || ''}::${row.title || ''}`;
-        if (near) span.title = '本地近似分组：' + near.join('、');
         item.append(span);
       }
       box.append(item);

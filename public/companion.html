@@ -68,6 +68,14 @@
       <div class="cmp-sparkle-layer" id="cmpSparkleLayer" aria-hidden="true"></div>
     </div>
 
+    <!-- Minimal Foot Input Capsule (replaces blocking full-screen chat box) -->
+    <div class="cmp-quick-bar" id="cmpQuickBar" hidden>
+      <button type="button" class="cmp-btn" id="btnQuickMic" title="按住或点击麦克风语音对话" aria-label="语音输入">🎙️</button>
+      <input type="text" id="cmpQuickInput" placeholder="跟她说话（回车发送）…" autocomplete="off">
+      <button type="button" class="cmp-btn cmp-quick-send" id="btnQuickSend" title="发送" aria-label="发送">➤</button>
+      <button type="button" class="cmp-btn" id="btnQuickHistory" title="展开聊天记录" aria-label="聊天记录">📜</button>
+    </div>
+
     <!-- Compact Settings Drawer (tucked behind ⚙️ button) -->
     <section class="cmp-drawer cmp-settings-drawer" id="cmpSettingsDrawer" hidden aria-label="桌宠设置">
       <div class="cmp-drawer-head">

@@ -78,16 +78,7 @@
     loadSessionChat();
   });
 
-  // Theme & Background
-  const elThemeSel = $('#skThemeSelect');
-  const savedTheme = localStorage.getItem('shiny.sk.theme') || 'prism-glass';
-  elThemeSel.value = savedTheme;
-  $('#skViewport').dataset.theme = savedTheme;
-  elThemeSel.addEventListener('change', () => {
-    $('#skViewport').dataset.theme = elThemeSel.value;
-    localStorage.setItem('shiny.sk.theme', elThemeSel.value);
-  });
-
+  // Background
   const elBgSel = $('#skBgSelect');
   const setStageBg = (key) => {
     const url = BG_MAP[key] || BG_MAP.office;
@@ -187,10 +178,10 @@
       const b = sp.getLocalBounds();
       const bh = Math.max(60, b.height || 300);
       const bw = Math.max(40, b.width || 220);
-      const targetH = form === 'stand' ? app.screen.height * 0.92 : app.screen.height * 0.62;
+      const targetH = form === 'stand' ? app.screen.height * 0.90 : app.screen.height * 0.56;
       const fit = targetH / bh;
       sp.scale.set(fit);
-      sp.position.set(app.screen.width * 0.5 - (b.x + bw / 2) * fit, app.screen.height * 0.88 - (b.y + bh) * fit);
+      sp.position.set(app.screen.width * 0.5 - (b.x + bw / 2) * fit, app.screen.height * 0.94 - (b.y + bh) * fit);
       app.stage.addChild(sp);
       stageSpine = sp;
     });
@@ -327,6 +318,85 @@
   }
 
   $('#btnSkSend').addEventListener('click', () => sendStageChat());
+  (() => {
+    const btnMic = $('#btnSkMic');
+    if (!btnMic) return;
+    let rec = null, mediaRec = null, mediaChunks = [], listening = false;
+    const stopRec = () => {
+      listening = false;
+      btnMic.classList.remove('is-recording');
+      btnMic.textContent = '🎙️';
+      try { rec?.stop?.(); } catch {}
+      try { if (mediaRec && mediaRec.state !== 'inactive') mediaRec.stop(); } catch {}
+    };
+    const startFallbackMedia = async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaChunks = [];
+        mediaRec = new MediaRecorder(stream);
+        listening = true;
+        btnMic.classList.add('is-recording');
+        btnMic.textContent = '⏹';
+        $('#skChatStatus').textContent = '🎙️ 录音中，说完再点一次麦克风结束…';
+        mediaRec.ondataavailable = ev => { if (ev.data?.size) mediaChunks.push(ev.data); };
+        mediaRec.onstop = async () => {
+          stream.getTracks().forEach(t => t.stop());
+          const blob = new Blob(mediaChunks, { type: mediaRec.mimeType || 'audio/webm' });
+          const reader = new FileReader();
+          reader.onloadend = async () => {
+            $('#skChatStatus').textContent = '正在语音转文字…';
+            try {
+              const r = await fetch('/api/shinsekai/stt', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ audioBase64: reader.result, mimeType: blob.type, connection: getSavedAiConnection() || undefined })
+              });
+              const d = await r.json();
+              if (!r.ok || !d.ok) throw new Error(d.error || '语音识别失败');
+              if (d.text) sendStageChat(d.text);
+            } catch (e) {
+              $('#skChatStatus').textContent = '语音输入提示：' + e.message;
+            }
+          };
+          reader.readAsDataURL(blob);
+        };
+        mediaRec.start();
+      } catch (e) {
+        $('#skChatStatus').textContent = '无法打开麦克风：' + e.message;
+        stopRec();
+      }
+    };
+    btnMic.addEventListener('click', () => {
+      if (listening) return stopRec();
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SR) {
+        try {
+          rec = new SR();
+          rec.lang = 'zh-CN';
+          rec.interimResults = false;
+          rec.maxAlternatives = 1;
+          listening = true;
+          btnMic.classList.add('is-recording');
+          btnMic.textContent = '⏹';
+          $('#skChatStatus').textContent = '🎙️ 正在聆听，请直接说话…';
+          rec.onresult = ev => {
+            const text = ev.results?.[0]?.[0]?.transcript || '';
+            stopRec();
+            if (text.trim()) sendStageChat(text.trim());
+          };
+          rec.onerror = ev => {
+            stopRec();
+            if (ev.error === 'network' || ev.error === 'service-not-allowed') startFallbackMedia();
+            else $('#skChatStatus').textContent = '语音识别未成功：' + ev.error;
+          };
+          rec.onend = () => { if (listening) stopRec(); };
+          rec.start();
+          return;
+        } catch {}
+      }
+      startFallbackMedia();
+    });
+  })();
   $('#skChatInput').addEventListener('keydown', e => { if (e.key === 'Enter') sendStageChat(); });
   $('#btnSkClearChat').addEventListener('click', async () => {
     chatMessages = [];
@@ -670,7 +740,36 @@
   };
 
   // ── 3. Memory, Persona & Worldbook ──
+  async function loadIdolProfile() {
+    const box = $('#skProfileBody');
+    if (!box) return;
+    try {
+      const r = await fetch('/api/shinsekai/profile?idolId=' + encodeURIComponent(currentIdolId));
+      const d = await r.json();
+      const p = d.profile;
+      if (!p) { box.textContent = '暂无该角色的详细扩展设定。'; return; }
+      box.innerHTML = `
+        <div style="display:flex;flex-wrap:wrap;gap:8px 16px;margin-bottom:8px;">
+          <span><b>姓名：</b>${p.name}（${p.jpName}）</span>
+          <span><b>组合：</b>${p.unit}</span>
+          <span><b>CV：</b>${p.cv}</span>
+          <span><b>年龄/身高：</b>${p.age}岁 · ${p.height}</span>
+          <span><b>血型/生日：</b>${p.bloodType} · ${p.birthday}（${p.zodiac}）</span>
+          <span><b>出身：</b>${p.hometown}</span>
+        </div>
+        <div><b>第一人称 / 称呼制作人：</b>${p.firstPerson} ｜ ${p.callProducer}</div>
+        <div style="margin-top:4px;"><b>说话风格与口癖：</b>${p.speechStyle}</div>
+        <div style="margin-top:4px;"><b>性格与深层反差：</b>${p.personality}</div>
+        <div style="margin-top:4px;"><b>兴趣与特长：</b>${p.hobbies} ｜ ${p.skills}</div>
+        <div style="margin-top:4px;"><b>人际羁绊：</b>${p.relationships}</div>
+      `;
+    } catch {
+      box.textContent = '加载角色初始设定失败。';
+    }
+  }
+
   async function loadPersona() {
+    loadIdolProfile();
     try {
       const r = await fetch('/api/shinsekai/persona');
       const d = await r.json();

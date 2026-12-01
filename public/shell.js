@@ -692,13 +692,14 @@
     })));
   }
 
-  function getOrCreateFrame(target, hiddenLoad = false) {
+  function getOrCreateFrame(target, hiddenLoad = false, reload = false) {
     let entry = frames.get(target.page);
     if (!entry) {
       const iframe = document.createElement('iframe');
       iframe.className = 'stage-frame';
       iframe.dataset.page = target.page;
       iframe.setAttribute('allow', 'autoplay; fullscreen');
+      iframe.allowFullscreen = true;
       iframe.title = MODULES.find(m => m.page === target.page)?.tip || target.page;
       entry = { iframe, url: target.url, ready: false };
       frames.set(target.page, entry);
@@ -720,12 +721,12 @@
       });
       iframe.src = target.url;
       elStage.appendChild(iframe);
-    } else if (entry.url !== target.url) {
+    } else if (reload || entry.url !== target.url) {
       // Same module with new query or hash (e.g. guide.html?mode=favorites#archive)
       const prevUrl = new URL(entry.url, location.origin);
       const nextUrl = new URL(target.url, location.origin);
       entry.url = target.url;
-      if (prevUrl.pathname === nextUrl.pathname && prevUrl.search === nextUrl.search && nextUrl.hash) {
+      if (!reload && prevUrl.pathname === nextUrl.pathname && prevUrl.search === nextUrl.search && nextUrl.hash) {
         try { entry.iframe.contentWindow.location.hash = nextUrl.hash; } catch { entry.iframe.src = target.url; }
       } else {
         entry.iframe.src = target.url;
@@ -770,7 +771,7 @@
       } catch {}
     }
 
-    const nextEntry = getOrCreateFrame(target);
+    const nextEntry = getOrCreateFrame(target, false, options.reload === true);
 
     if (isSamePage) {
       syncDocumentTitle(nextEntry.iframe);
@@ -2219,6 +2220,12 @@
   window.__shinyShell = {
     version: '2026.11.20-prism',
     navigate,
+    applyHomeOutfit(slot, idol, outfit) {
+      const home = frames.get('index.html')?.iframe.contentWindow?.homeMulti;
+      if (!home?.applyWardrobeOutfit(slot, idol, outfit)) return false;
+      navigate('index.html');
+      return true;
+    },
     stepPage,
     getNeighborLabel: (delta) => getNeighborModule(delta)?.label || '',
     setSwipeHint,
@@ -2470,9 +2477,19 @@
     const hashTarget = location.hash.startsWith('#/') ? location.hash.slice(2) : '';
     const initial = params.get('page') || hashTarget || 'index.html';
     const bootStart = Date.now();
+    const webPlayer = document.documentElement.dataset.webPlayer === '1';
     setBootProgress(18, '正在唤醒 283 事务所…');
     try { window.ShinyTitleCall?.play(); } catch {}
     navigate(initial, { skipHistory: true });
+    if (webPlayer) {
+      const home = frames.get('index.html');
+      if (initial === 'index.html' && home) {
+        elStage.classList.add('web-home-loading');
+        home.iframe.addEventListener('load', () => elStage.classList.remove('web-home-loading'), { once: true });
+      }
+      dismissBoot();
+      return;
+    }
 
     // Hard safety cap (9.2s, strictly < 10s) so serialized boot pre-warms & GPU-rasterizes all tabs cleanly!
     const maxCapTimer = setTimeout(dismissBoot, 9200);

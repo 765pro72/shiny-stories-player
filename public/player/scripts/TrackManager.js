@@ -33,10 +33,10 @@ class TrackManager {
         this._playedPath = [];
     }
 
-    seekToTrack(index) {
+    seekToTrack(index, history) {
         if (!Number.isInteger(index) || index < 0 || index >= this._tracks.length) return false;
         const visited = this._playedPath.lastIndexOf(index);
-        const path = visited >= 0
+        const path = Array.isArray(history) ? history.filter(i => Number.isInteger(i) && i >= 0 && i < this._tracks.length) : visited >= 0
             ? this._playedPath.slice(0, visited)
             : Array.from({ length: index }, (_, i) => i);
         clearTimeout(this._renderQueued);
@@ -208,6 +208,7 @@ class TrackManager {
             effectLabel, effectTarget, effectValue, waitType, waitTime, translated_text } = this.currentTrack;
 
         this._playedPath.push(this._current);
+        this.onRoomTrack?.(this._current, this._playedPath.slice(0, -1));
         if(text)this._soundManager.stopVoice();
         this._bgManager.processBgByInput(bg, bgEffect, bgEffectTime, this._fastForwardMode);
         this._fgManager.processFgByInput(fg, fgEffect, fgEffectTime, this._fastForwardMode);

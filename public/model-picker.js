@@ -1,7 +1,10 @@
 (() => {
   const $ = s => document.querySelector(s), params = new URLSearchParams(location.search);
   const target = params.get('target') === 'voice' ? 'voice' : 'home', slot = Math.max(0, Math.min(4, Number(params.get('slot')) || 0));
-  let prefs = {}; try { prefs = JSON.parse(window.desktop?.getState()?.home || localStorage.getItem('home') || '{}'); } catch {}
+  function readHomePreferences() {
+    try { return JSON.parse(localStorage.getItem('home') || window.desktop?.getState()?.home || '{}'); } catch { return {}; }
+  }
+  let prefs = readHomePreferences();
   let catalog = [], chibiByOwner = new Map(), signatures = {}, owner, choices = [], filtered = [], page = 0, selected, serial = 0, cardIndex = new Map();
   const pageSize = 12; let previewObserver, drawSerial = 0;
   let chibiApp = null, chibiModel = null;
@@ -162,14 +165,22 @@
     });
   }
 
-  function applyOutfit(choice) {
+  async function applyOutfit(choice) {
     if (!choice || isChibi(choice)) return;
-    if (target === 'voice') { location.href = voiceReturn(); return; }
+    const shell = window.parent !== window ? window.parent.__shinyShell : null;
+    const navigate = url => { if (shell) shell.navigate(url); else location.href = url; };
+    if (target === 'voice') { navigate(voiceReturn()); return; }
+    if (shell?.applyHomeOutfit?.(slot, owner.id, choice.key)) return;
+    prefs = readHomePreferences();
     const members = Array.isArray(prefs.members) && prefs.members.length ? prefs.members.map(m => ({ ...m })) : [{ idol: prefs.idol || '1', outfit: prefs.outfit }];
     while (members.length <= slot) members.push({ ...members[0] });
     members[slot] = { idol: owner.id, outfit: choice.key }; prefs.members = members; prefs.count = Math.max(prefs.count || 1, members.length);
-    if (slot === 0) { prefs.idol = owner.id; prefs.outfit = choice.key; }
-    const value = JSON.stringify(prefs); localStorage.setItem('home', value); window.desktop?.saveState({ home: value }); location.href = 'index.html';
+    if (slot === 0) { prefs.idol = owner.id; prefs.outfit = choice.key; prefs.outfitPath = choice.path; }
+    const value = JSON.stringify(prefs);
+    localStorage.setItem('home', value);
+    try { await window.desktop?.saveState({ home: value }); } catch {}
+    if (shell) shell.navigate('index.html', { reload: true });
+    else navigate('index.html');
   }
 
   async function applyAsCompanionChibi(choice) {

@@ -3424,3 +3424,10 @@ body.is-ambient-open .shell-header,
 body.is-ambient-open .shell-pop-backdrop {
   display: none !important;
 }
+
+html[data-web-player="1"] #shellStage.web-home-loading {
+  background: #292637 url('/home-assets/office.jpg') center / cover no-repeat;
+}
+html[data-web-player="1"] #shellStage.web-home-loading > iframe[data-page="index.html"].is-active {
+  background: transparent;
+}

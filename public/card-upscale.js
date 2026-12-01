@@ -44,7 +44,8 @@
     wrapper.style.aspectRatio = width + '/' + height; element.before(wrapper);
     document.querySelector('#cardImageViewport').style.setProperty('--image-ratio', width / height);document.querySelector('#cardDetail').style.setProperty('--media-ratio',width/height);
     if (video) {
-      wrapper.append(element); element.controlsList.add('nofullscreen');
+      wrapper.append(element);
+      try { element.controlsList?.remove('nofullscreen'); } catch {}
       // Play movies natively: uploading every frame into the Anime4K pipeline tore the
       // picture and stuttered, and it covered the native controls. Stills keep the overlay.
       wrapper.style.setProperty('--card-zoom', zoom);
@@ -61,7 +62,10 @@
   }
   async function failed(){const failedMedia=media,token=generation;if(!failedMedia)return;retry.hidden=false;const code=failedMedia.error?.code;status.textContent=code===3?'视频解码失败，请重新加载。':code===4?'视频不可播放，正在检查资源请求…':'素材加载失败，正在检查资源请求…';try{const url=new URL(failedMedia.currentSrc||failedMedia.src,location.href),key=url.pathname.replace(/^\/asset(?:-original)?\//,'');const result=await fetch('/api/resource-error?key='+encodeURIComponent(key)).then(r=>r.json());if(token!==generation||media!==failedMedia)return;status.textContent=result.message?'素材拉取失败：'+result.message:code===3?'视频解码失败，请重新加载；原文件未修改。':code===4?'视频格式不可播放，或返回的素材无效。':'素材加载失败，请重新加载。'}catch{if(token===generation)status.textContent='素材加载失败，请重新加载。'}}
   function show(element) {
-    clear(); media = element;media.addEventListener('error',failed); save.hidden = media.tagName === 'VIDEO';
+    clear(); media = element; media.addEventListener('error', failed);
+    const isVid = media.tagName === 'VIDEO';
+    save.hidden = isVid;
+    fullscreen.hidden = isVid;
     media.addEventListener(media.tagName === 'VIDEO' ? 'loadeddata' : 'load', ready);
     if (media.tagName === 'VIDEO' ? media.readyState >= 2 : media.complete && media.naturalWidth) ready();
   }

@@ -10,10 +10,15 @@
   <script src="/interface-font.js"></script>
   <link rel="stylesheet" href="/interface.css">
   <link rel="stylesheet" href="/navigation.css">
+  <link rel="stylesheet" href="/liquid-glass.css">
+  <link rel="stylesheet" href="/layout-refinements.css">
+  <link rel="stylesheet" href="/module-design.css">
   <link rel="stylesheet" href="/shinsekai.css">
   <script src="/navigation.js"></script>
+  <script src="/interface.js" defer></script>
 </head>
 <body class="page-shinsekai">
+  <script>if(window.self!==window.top)document.body.classList.add('in-shell');</script>
   <div class="window-drag-handle" aria-hidden="true"></div>
   <header class="site-header">
     <a href="index.html" class="site-brand"><b>283</b><span>闪耀色彩<small>SHINSEKAI STAGE</small></span></a>
@@ -33,8 +38,8 @@
   <main class="sk-shell">
     <section class="sk-hero">
       <div>
-        <h1>✨ 283 · 新世界剧场（Shinsekai Edition）</h1>
-        <small>Galgame 全链路演出 · 可视化分支节点画布 · 长期记忆与设定集 RAG · 好感度体系 · 局域网扫码伴聊</small>
+        <h1>✨ 283 互动剧场与伴聊</h1>
+        <small>283 事务所舞台演出 · 分支剧情画布 · 长期记忆与设定集 RAG · 好感度体系 · 局域网扫码伴聊</small>
       </div>
       <div class="sk-row">
         <label style="font-size:12px;">当前搭档偶像
@@ -57,15 +62,6 @@
       <div class="sk-card" style="margin-bottom:12px;">
         <div class="sk-row" style="justify-content:space-between;">
           <div class="sk-row">
-            <label style="font-size:12px;">主题皮肤
-              <select id="skThemeSelect" class="sk-select">
-                <option value="prism-glass">✨ 闪耀玻璃 (Prism Glass)</option>
-                <option value="classic-gal">📘 经典 Galgame 蓝框</option>
-                <option value="otome-rose">🌹 乙女玫瑰微光</option>
-                <option value="cyber-neon">⚡ 赛博霓虹终端</option>
-                <option value="minimal-paper">📜 极简和纸手账</option>
-              </select>
-            </label>
             <label style="font-size:12px;">形态
               <select id="skFormSelect" class="sk-select">
                 <option value="chibi">🐾 两头身小人</option>
@@ -112,7 +108,8 @@
           </div>
           <div class="sk-chat-log" id="skChatLog"></div>
           <div class="sk-row">
-            <input type="text" id="skChatInput" class="sk-input" style="flex:1;" placeholder="输入对白或行动指令（回车发送）…">
+            <button type="button" class="sk-btn" id="btnSkMic" title="麦克风语音输入">🎙️</button>
+            <input type="text" id="skChatInput" class="sk-input" style="flex:1;" placeholder="输入或语音对白（回车发送）…">
             <button type="button" class="sk-btn primary" id="btnSkSend">发送</button>
           </div>
           <p id="skChatStatus" style="margin:8px 0 0;font-size:12px;color:var(--sk-muted);">自动挂载长期记忆、世界书设定集与好感度联动。</p>
@@ -163,6 +160,10 @@
 
     <!-- Tab 3: Long-term Memory & Worldbook RAG -->
     <section class="sk-pane" data-pane="memory">
+      <div class="sk-card" id="skIdolProfileCard" style="margin-bottom:14px;">
+        <strong style="font-size:15px;">📖 当前偶像初始详细设定（官方与社区考据）</strong>
+        <div id="skProfileBody" style="margin-top:8px;font-size:13px;line-height:1.65;">加载中…</div>
+      </div>
       <div class="sk-two-col">
         <div class="sk-card">
           <strong style="font-size:15px;">👤 制作人档案（Self-Persona）</strong>

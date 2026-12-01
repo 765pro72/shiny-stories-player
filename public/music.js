@@ -2120,6 +2120,12 @@
     });
 
     audio.addEventListener('error', (e) => {
+      if (document.documentElement.dataset.webPlayer === '1') {
+        audio.pause();
+        setPlayState(false);
+        showToast(`《${currentSong?.title || '曲目'}》当前音源不可播，已暂停。`);
+        return;
+      }
       console.warn('Audio stream error fallback check:', e);
       const curEng = currentSong?.sourceEngine || activeSourceEngine || 'netease';
       if (curEng === 'netease' && streamRetryCount < 1 && currentSong && currentSong.neteaseId) {

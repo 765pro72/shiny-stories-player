@@ -294,7 +294,7 @@
     });
     // Place behind #idol canvas so rain falls across the office window behind the character
     const idol = document.getElementById('idol');
-    if (idol) screen.insertBefore(rainCanvas, idol);
+    if (idol?.parentNode === screen) screen.insertBefore(rainCanvas, idol);
     else screen.prepend(rainCanvas);
 
     rainCtx = rainCanvas.getContext('2d');

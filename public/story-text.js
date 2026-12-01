@@ -17,7 +17,7 @@
    const cardHeading=document.querySelector('#cardArchive .collection-heading');
    if(cardHeading){
     const cardCount=cardHeading.querySelector('#cardCount');
-    if(cardCount)cardHeading.insertBefore(toolbar,cardCount);
+    if(cardCount?.parentNode===cardHeading)cardHeading.insertBefore(toolbar,cardCount);
     else cardHeading.append(toolbar);
    }
    else document.querySelector('main')?.append(toolbar);
