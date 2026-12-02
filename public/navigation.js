@@ -149,11 +149,16 @@
   };
 
   window.fetchDataset = async function(url) {
-    if (memCache.has(url)) return memCache.get(url);
+    const cleanKey = (typeof url === 'string' && url.startsWith('/data/')) ? url.split('?')[0] : url;
+    if (memCache.has(cleanKey)) return memCache.get(cleanKey);
     const r = await fetch(url, { cache: 'no-store' });
     if (!r.ok) throw Error(url + ' HTTP ' + r.status);
     const data = await r.json();
-    memCache.set(url, data);
+    while (memCache.size >= 8) {
+      const oldest = memCache.keys().next().value;
+      memCache.delete(oldest);
+    }
+    memCache.set(cleanKey, data);
     return data;
   };
 
@@ -182,22 +187,12 @@
     if (a && a.href) prefetchLink(a.href);
   }, { passive: true });
 
-  // Immediate idle preloading for landing pages and heavy datasets (Zero-lag switching)
-  const immediateWarmup = () => {
-    ['index.html', 'guide.html', 'card-gallery.html', 'voice-gallery.html', 'model-picker.html'].forEach(prefetchLink);
-    const targets = [
-      '/data/summary.json',
-      '/guide-groups.json',
-      '/data/card-media.json',
-      '/data/voice-index.json',
-      '/home-assets/catalog.json',
-      '/data/catalog.json'
-    ];
-    targets.forEach(url => {
-      window.fetchDataset(url).catch(() => {});
-    });
-  };
-  if (typeof setTimeout === 'function') setTimeout(immediateWarmup, 180);
+  // Lightweight HTML prefetch only (do not eagerly fetch large JSON datasets across iframes)
+  if (typeof setTimeout === 'function') {
+    setTimeout(() => {
+      ['index.html', 'guide.html', 'card-gallery.html', 'voice-gallery.html', 'model-picker.html'].forEach(prefetchLink);
+    }, 180);
+  }
 
   /* ── Apple-Grade SF-Symbol Icon Navigation System ── */
   const NAV_ICONS = {

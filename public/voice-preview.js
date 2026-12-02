@@ -3,7 +3,7 @@
   let catalog = [], current = null, model = null, app = null, serial = 0, lastVoice = null, graph = null, bounds = null;
 
   function fit() {
-    if (!app || !model || !bounds) return;
+    if (!app || !app.renderer || !model || !bounds) return;
     const host = $('#previewModel'), width = Math.max(100, host.clientWidth), height = Math.max(100, host.clientHeight);
     if (Math.round(app.screen.width) !== width || Math.round(app.screen.height) !== height) app.renderer.resize(width, height);
     
@@ -169,6 +169,7 @@
         loader.onError.add(reject);
         loader.add('model', '/asset-original/' + choice.path).load((_, res) => res.model?.spineData ? resolve(res.model) : reject(Error('模型不可用')));
       });
+      loader.destroy();
       if (token !== serial) return;
       const next = new PIXI.spine.Spine(r.spineData);
       try { next.skeleton.setSkinByName('normal'); } catch {}
@@ -498,9 +499,26 @@
     } catch {}
   });
 
+  window.addEventListener('message', e => {
+    if (e.origin !== location.origin || e.data?.type !== 'shiny-shell-visibility') return;
+    try {
+      if (e.data.active) {
+        app?.render?.();
+        if (app?.ticker && !app.ticker.started) app.ticker.start();
+      } else {
+        if (app?.ticker && app.ticker.started) app.ticker.stop();
+      }
+    } catch {}
+  });
+
   window.addEventListener('pagehide', () => {
     serial++;
     resize.disconnect();
-    app?.destroy(false, { children: true, texture: false, baseTexture: false });
+    try { graph?.context?.close?.(); } catch {}
+    graph = null;
+    try { app?.destroy(true, { children: true, texture: true, baseTexture: true }); } catch {}
+    app = null;
+    model = null;
+    try { PIXI.utils?.clearTextureCache?.(); } catch {}
   });
 })();

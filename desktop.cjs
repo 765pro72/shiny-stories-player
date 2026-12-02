@@ -107,7 +107,20 @@ ipcMain.handle('tts-pack-load-folder',async e=>{if(!s.packTts)return{ok:false,er
 ipcMain.handle('tts-pack-pick-runtime',async e=>{if(!s.packTts)return{ok:false,error:'服务未就绪'};const owner=(companionWin&&!companionWin.isDestroyed()&&e.sender===companionWin.webContents)?companionWin:w;const pick=await dialog.showOpenDialog(owner,{title:'选择 GPT-SoVITS 根目录（需含 api_v2.py）',properties:['openDirectory']});if(pick.canceled||!pick.filePaths?.[0])return{ok:false,canceled:true};try{return await s.packTts.setConfig({runtimeDir:pick.filePaths[0]});}catch(err){return{ok:false,error:err.message};}});
 ipcMain.handle('tts-pack-launch-runtime',async()=>s.packTts?await s.packTts.launchRuntime():{ok:false,error:'服务未就绪'});
 ipcMain.handle('tts-pack-uninstall',async(e,opts)=>s.packTts?await s.packTts.uninstallPack(opts||{}):{ok:false,error:'服务未就绪'});
-ipcMain.handle('set-fullscreen',(e,flag)=>{if(w&&!w.isDestroyed()){w.setFullScreen(!!flag);return w.isFullScreen();}return false;});
+ipcMain.handle('set-fullscreen',async(e,flag)=>{
+  if(!w||w.isDestroyed())return false;
+  const target=!!flag;
+  if(w.isFullScreen()===target)return target;
+  try{if(target&&w.isMinimized())w.restore();w.setFullScreenable(true);}catch{}
+  return await new Promise(resolve=>{
+    const ev=target?'enter-full-screen':'leave-full-screen';
+    let done=false;
+    const finish=()=>{if(done)return;done=true;clearTimeout(t);w.removeListener(ev,finish);resolve(!w.isDestroyed()&&w.isFullScreen());};
+    const t=setTimeout(finish,320);
+    w.once(ev,finish);
+    w.setFullScreen(target);
+  });
+});
 ipcMain.handle('is-fullscreen',()=>w&&!w.isDestroyed()?w.isFullScreen():false);
 ipcMain.handle('set-zoom-factor',(e,factor)=>{if(w&&!w.isDestroyed()){w.webContents.setZoomFactor(factor);return w.webContents.getZoomFactor();}return 1;});
 ipcMain.handle('get-zoom-factor',()=>w&&!w.isDestroyed()?w.webContents.getZoomFactor():1);

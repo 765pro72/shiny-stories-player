@@ -154,7 +154,8 @@
       }
     }
     function calcNativeRes() {
-      const lw = app.screen?.width || 1136;
+      if (destroyed || !app?.renderer) return 1;
+      const lw = app.renderer.screen?.width || 1136;
       const ds = document.documentElement.dataset;
       if (ds.joytrans === '1' || ds.kirin === '1') return lw >= 1920 ? 1 : Math.min(1.5, 1920 / lw);
       const isMob = ds.mobile === '1' || ds.android === '1' || ds.platform === 'android' || /Android|iPhone|iPad|Mobile|HarmonyOS/i.test(navigator.userAgent);
@@ -165,9 +166,9 @@
       return Math.min(3.375, 3840 / lw, Math.max(1, targetW / lw, 2560 / lw));
     }
     function applyStageResolution(targetRes) {
-      if (!fill || (app.screen?.width || 0) < 640) return;
+      if (destroyed || !app?.renderer || !fill || (app.renderer.screen?.width || 0) < 640) return;
       try {
-        const lw = app.screen?.width, lh = app.screen?.height;
+        const lw = app.renderer.screen?.width, lh = app.renderer.screen?.height;
         if (!lw || !lh) return;
         if (Math.abs((renderer.resolution || 1) - targetRes) < 0.02) return;
         const { width, height } = source.style;
@@ -190,7 +191,7 @@
         pass.gl?.getExtension('WEBGL_lose_context')?.loseContext();
       }
       passes = [];
-      applyStageResolution(calcNativeRes());
+      if (!destroyed && app?.renderer) applyStageResolution(calcNativeRes());
       // Destroy the spare WebGL context too; repeated switches must not exhaust
       // Chromium's active-context limit and evict the actual game renderer.
     }
@@ -305,12 +306,12 @@
     }
     function destroy() {
       if (destroyed) return;
-      destroyed = true; generation++; renderer.off('postrender', postrender);
+      destroyed = true; generation++; try { renderer?.off?.('postrender', postrender); } catch {}
       observer.disconnect(); window.removeEventListener('resize', syncOutputSize); window.removeEventListener('pageshow', syncOutputSize);
       window.removeEventListener('message', onShellVisibility);
       document.removeEventListener('visibilitychange', resetTiming);
       reset();output.remove();
-      if (backgroundSprite) { app.stage.removeChild(backgroundSprite); backgroundSprite.destroy({ texture: false, baseTexture: false }); }
+      if (backgroundSprite) { try { app?.stage?.removeChild(backgroundSprite); } catch {} backgroundSprite.destroy({ texture: false, baseTexture: false }); }
       instances.delete(state);
     }
     const observer = new ResizeObserver(syncOutputSize);

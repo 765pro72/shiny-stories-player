@@ -87,7 +87,7 @@
    vid.loop=true;
    vid.autoplay=true;
    vid.playsInline=true;
-   vid.preload='auto';
+   vid.preload='metadata';
    vid.setAttribute('aria-hidden','true');
    image.after(vid);
   }
@@ -97,6 +97,7 @@
    if(!isModalActive())vid.play().catch(()=>{});
    return;
   }
+  try{vid.pause();}catch{}
   vid.dataset.movieUrl=movieUrl;
   vid.classList.remove('ready');
   image.classList.remove('video-covered');
@@ -110,6 +111,10 @@
   vid.load();
   if(!isModalActive())vid.play().catch(()=>{});
  }
+ window.addEventListener('pagehide',()=>{
+  const v=document.querySelector('video.archive-banner-video');
+  if(v){try{v.pause();v.removeAttribute('src');v.load();}catch{}}
+ });
  window.addEventListener('card-modal-state', (e) => {
   const v = document.querySelector('video.archive-banner-video');
   if (v) {
@@ -127,7 +132,7 @@
    if(current&&config(current).mode==='random'){
     const curEntry=chosen[current]?.entry||null;
     const sp=getSharedPool();
-    const hasFresh=(sp.userLocalPool.length+sp.readyOnline.length)>0;
+    const hasFresh=(sp.userLocalPool.length+sp.onlineMetaPool.length+sp.readyOnline.length)>0;
     // If still on one-time initial fallback and fresh video is ready -> switch immediately;
     // Otherwise randomly decide (~50% chance) whether to switch or keep current video playing!
     const shouldSwitch=!curEntry||(curEntry.isInitialFallback&&hasFresh)||(hasFresh&&Math.random()<0.52);
@@ -176,7 +181,8 @@
      fallbackIdSet: new Set(),
      userLocalPool: [], // User-downloaded local movies (always eligible for random draws!)
      userLocalLoaded: false,
-     readyOnline: [], // Background-loaded online videos (always eligible once ready!)
+     onlineMetaPool: [], // Lightweight online metadata pool (no Blob pinning)
+     readyOnline: [], // Metadata-only registered movies
      queuedIds: new Set(),
      loading: false,
      initialFallbackRetired: false, // Once initial fallback serves first duty, NEVER re-enter random pool!
@@ -185,17 +191,19 @@
      hasSwappedInitial: {}
     };
    }
+   host.__shinyBannerPool.onlineMetaPool ||= [];
    return host.__shinyBannerPool;
   } catch {
    if (!window.__shinyBannerPool) {
     window.__shinyBannerPool = {
      fallbacks: null, fallbackPromise: null, fallbackIdSet: new Set(),
-     userLocalPool: [], userLocalLoaded: false,
+     userLocalPool: [], userLocalLoaded: false, onlineMetaPool: [],
      readyOnline: [], queuedIds: new Set(), loading: false,
      initialFallbackRetired: false, initialFallbackEntry: null,
      lastShownId: '', hasSwappedInitial: {}
     };
    }
+   window.__shinyBannerPool.onlineMetaPool ||= [];
    return window.__shinyBannerPool;
   }
  }
@@ -253,73 +261,36 @@
  // Includes BOTH 觉醒前 & 觉醒后 movies; stops automatically once 100 videos are cached!
  function pumpBackgroundOnlineVideo(allEntries, onReady) {
   const sp = getSharedPool();
-  if (sp.loading || sp.readyOnline.length >= MAX_ONLINE_VIDEOS || document.querySelector('dialog[open]') || document.body.classList.contains('has-card-modal-open')) {
-   if (sp.readyOnline.length < MAX_ONLINE_VIDEOS) {
-    setTimeout(() => pumpBackgroundOnlineVideo(allEntries, onReady), 4000);
-   }
-   return;
-  }
+  if (sp.onlineMetaPool.length) return sp.onlineMetaPool[Math.floor(Math.random() * sp.onlineMetaPool.length)];
   const userLocalPaths = new Set(sp.userLocalPool.map(x => x.moviePath));
   const candidates = allEntries.filter(e =>
    e.moviePath &&
    isOfficial283Card(e.card) &&
    !sp.fallbackIdSet.has(String(e.card.id)) &&
-   !userLocalPaths.has(e.moviePath) &&
-   !sp.queuedIds.has(e.moviePath)
+   !userLocalPaths.has(e.moviePath)
   );
-  if (!candidates.length) return;
-  const pick = candidates[Math.floor(Math.random() * candidates.length)];
-  const cid = String(pick.card.id);
-  sp.queuedIds.add(pick.moviePath);
-  sp.loading = true;
-
-  fetch('/asset-original/' + pick.moviePath)
-   .then(r => {
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.blob();
-   })
-   .then(blob => {
-    if (!blob || blob.size < 30000) throw new Error('small');
-    const blobUrl = URL.createObjectURL(blob);
-    preloadCardImage(pick.path);
-    const item = {
-     cardId: cid,
-     movieKey: pick.moviePath,
-     name: pick.card.name,
-     label: pick.label,
-     imagePath: pick.path,
-     moviePath: pick.moviePath,
-     blobUrl,
-     card: pick.card,
-     isOnline: true
-    };
-    sp.readyOnline.push(item);
-    sp.initialFallbackRetired = true; // New video is ready -> initial bundled fallbacks retire permanently!
-    sp.loading = false;
-    if (typeof onReady === 'function') onReady(item);
-    // Keep politely loading in background up to 100 videos total, then stop!
-    if (sp.readyOnline.length < MAX_ONLINE_VIDEOS) {
-     setTimeout(() => pumpBackgroundOnlineVideo(allEntries), 3500);
-    }
-   })
-   .catch(() => {
-    sp.loading = false;
-    if (sp.readyOnline.length < MAX_ONLINE_VIDEOS) {
-     setTimeout(() => pumpBackgroundOnlineVideo(allEntries), 5500);
-    }
-   });
+  if (!candidates.length) return null;
+  // Build lightweight metadata pool (no Blob/ObjectURL allocation) for HTTP 206 Range streaming on demand.
+  sp.onlineMetaPool = candidates.slice(0, MAX_ONLINE_VIDEOS).map(pick => ({
+   cardId: String(pick.card.id),
+   movieKey: pick.moviePath,
+   name: pick.card.name,
+   label: pick.label,
+   imagePath: pick.path,
+   moviePath: pick.moviePath,
+   card: pick.card,
+   isOnline: true
+  }));
+  sp.initialFallbackRetired = true;
+  const first = sp.onlineMetaPool[Math.floor(Math.random() * sp.onlineMetaPool.length)];
+  if (typeof onReady === 'function' && first) onReady(first);
+  return first || null;
  }
 
- // Exact anti-fatigue banner picker:
- // 1. Permanent pool = user-downloaded local videos + background-loaded online videos (NEVER initial 8 fallbacks once retired!).
- // 2. If permanent pool has videos:
- //    - If there is another video different from current -> pick randomly from permanent pool (excluding current).
- //    - If only 1 video exists and it's already showing -> KEEP IT STEADY (don't flicker/repeat).
- // 3. If permanent pool is still EMPTY (nothing downloaded & online still buffering):
- //    - Pick ONE initial fallback on very first load, and HOLD IT STEADY (do NOT keep shuffling among the 8 fallbacks!).
+ // Exact anti-fatigue banner picker (streaming URLs only, zero Blob pinning):
  function pickSmartRandomBanner(fallbacks, currentEntry) {
   const sp = getSharedPool();
-  const permanentPool = [...sp.userLocalPool, ...sp.readyOnline];
+  const permanentPool = [...sp.userLocalPool, ...sp.onlineMetaPool, ...sp.readyOnline];
   const curId = String(currentEntry?.cardId || currentEntry?.card?.id || sp.lastShownId || '');
 
   if (permanentPool.length > 0) {
@@ -364,7 +335,16 @@
 
  function preloadCardImage(path) {
   if (!path) return null;
-  if (inMemoryCardCache.has(path)) return inMemoryCardCache.get(path);
+  if (inMemoryCardCache.has(path)) {
+   const hit = inMemoryCardCache.get(path);
+   inMemoryCardCache.delete(path);
+   inMemoryCardCache.set(path, hit);
+   return hit;
+  }
+  while (inMemoryCardCache.size >= 8) {
+   const oldestKey = inMemoryCardCache.keys().next().value;
+   inMemoryCardCache.delete(oldestKey);
+  }
   const img = new Image();
   img.decoding = 'async';
   img.src = '/asset-original/' + path;
@@ -534,7 +514,7 @@
  window.ShinyBanners={setCards,setContext,openPicker,registerLoadedMovie};
  if(current==='cards'){
   const sp=getSharedPool();
-  const hasNonFallback=(sp.userLocalPool.length+sp.readyOnline.length)>0;
+  const hasNonFallback=(sp.userLocalPool.length+sp.onlineMetaPool.length+sp.readyOnline.length)>0;
   // Prioritize rendering the card preview grid below when non-fallback videos are already cached;
   // otherwise mount instant fallback immediately so the hero isn't blank while the grid renders.
   if(hasNonFallback)setTimeout(()=>apply(current), 800);

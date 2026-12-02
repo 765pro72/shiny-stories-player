@@ -38,6 +38,7 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&document.body.classList.contains('is-clean-fullscreen'))setCleanFullscreen(false);
 });
 document.addEventListener('fullscreenchange',()=>{
+ if(window.parent!==window&&window.parent?.__shinyShell)return;
  if(!document.fullscreenElement&&document.body.classList.contains('is-clean-fullscreen'))setCleanFullscreen(false);
 });
 document.addEventListener('mousemove',()=>{

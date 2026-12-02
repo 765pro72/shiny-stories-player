@@ -15,10 +15,10 @@ html, body {
 /* ── 0. GLOBAL DESKTOP-PARITY SYMMETRY LOCK FOR HOME OFFICE (.side & .tools) ──
    Ensures left (.side) and right (.tools) rails are ALWAYS vertical, symmetric,
    centered at 50% height, and never stretch horizontally or clip off the top! */
-body.page-home nav.side.ui,
-html[data-platform="android"] body.page-home nav.side.ui,
-body.page-home .tools,
-html[data-platform="android"] body.page-home .tools {
+body.page-home:not(.is-clean-fullscreen) nav.side.ui,
+html[data-platform="android"] body.page-home:not(.is-clean-fullscreen) nav.side.ui,
+body.page-home:not(.is-clean-fullscreen) .tools,
+html[data-platform="android"] body.page-home:not(.is-clean-fullscreen) .tools {
   position: fixed !important;
   top: 50% !important;
   bottom: auto !important;
@@ -31,16 +31,29 @@ html[data-platform="android"] body.page-home .tools {
   z-index: 30 !important;
 }
 
-body.page-home nav.side.ui,
-html[data-platform="android"] body.page-home nav.side.ui {
+body.page-home:not(.is-clean-fullscreen) nav.side.ui,
+html[data-platform="android"] body.page-home:not(.is-clean-fullscreen) nav.side.ui {
   left: max(16px, env(safe-area-inset-left)) !important;
   right: auto !important;
 }
 
-body.page-home .tools,
-html[data-platform="android"] body.page-home .tools {
+body.page-home:not(.is-clean-fullscreen) .tools,
+html[data-platform="android"] body.page-home:not(.is-clean-fullscreen) .tools {
   right: max(16px, env(safe-area-inset-right)) !important;
   left: auto !important;
+}
+
+html body.page-home.is-clean-fullscreen .site-header,
+html body.page-home.is-clean-fullscreen header.home-status,
+html body.page-home.is-clean-fullscreen nav.side.ui,
+html body.page-home.is-clean-fullscreen .side,
+html body.page-home.is-clean-fullscreen .tools,
+html body.page-home.is-clean-fullscreen .ui,
+html body.page-home.is-clean-fullscreen .menus,
+html body.page-home.is-clean-fullscreen .banner,
+html body.page-home.is-clean-fullscreen .caption,
+html body.page-home.is-clean-fullscreen footer {
+  display: none !important;
 }
 
 /* ── 1. SHARED COMPACT HEADER: TRUE GEOMETRIC CENTER + ZERO OVERLAP (<= 1240px or height <= 540px) ──

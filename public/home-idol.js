@@ -9,7 +9,7 @@
  const isMobile=/ShinyStoriesAndroid|Android|iPhone|iPad|iPod|Mobile|HarmonyOS|JoyTrans|Droitong|KirinSoC/i.test(navigator.userAgent)||document.documentElement.dataset.platform==='android'||document.documentElement.dataset.mobile==='1';
  const isJoyTrans=document.documentElement.dataset.joytrans==='1'||document.documentElement.dataset.kirin==='1';
  if(window.PIXI?.settings&&window.PIXI?.MIPMAP_MODES)PIXI.settings.MIPMAP_TEXTURES=PIXI.MIPMAP_MODES.ON;
- const initRes=isJoyTrans?1.5:isMobile?Math.min(2,Math.max(1.5,window.devicePixelRatio||1.5)):Math.min(3.375,Math.max(2.25,(Math.max(window.innerWidth||1920,1920)*(window.devicePixelRatio||1))/1136));
+ const initRes=isJoyTrans?1.5:isMobile?Math.min(2,Math.max(1.5,window.devicePixelRatio||1.5)):Math.min(2.8,Math.max(1.6,((window.innerWidth||1380)*(window.devicePixelRatio||1))/1136));
  const app=new PIXI.Application({width:1136,height:640,resolution:initRes,autoDensity:true,backgroundAlpha:0,antialias:!isMobile,preserveDrawingBuffer:!isMobile,powerPreference:isMobile?'default':'high-performance'});
  const applySpineFps=(mode)=>{const v=mode||(localStorage.getItem('shiny.spineFps')||(isJoyTrans?'30':isMobile?'60':'auto'));app.ticker.maxFPS=v==='30'?30:v==='60'?60:0;};
  applySpineFps();
@@ -94,8 +94,8 @@ window.addEventListener('translation-overrides-changed',()=>{if(window.currentSu
   if(e.origin!==location.origin)return;
   if(e.data?.type==='shiny-home-refresh-canvas'){
    try{
-    const host=document.querySelector('.screen');
-    if(host&&app?.renderer){const w=Math.max(100,host.clientWidth),h=Math.max(100,host.clientHeight);app.renderer.resize(w,h);}
+    if(app?.view){app.view.style.width='100%';app.view.style.height='100%';}
+    if(window.homeMulti?.layout)window.homeMulti.layout();
     syncTickerPower();
    }catch{}
    return;

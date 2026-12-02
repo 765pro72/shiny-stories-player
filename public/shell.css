@@ -634,9 +634,17 @@ html[data-fullscreen="1"] .shell-drag-strip {
   }
 }
 
-.shell-header.is-hidden {
+.shell-header.is-hidden,
+body.is-clean-fullscreen .shell-header.is-hidden {
   transform: translateY(-76px);
   opacity: 0;
+  pointer-events: none !important;
+}
+body.is-clean-fullscreen .shell-stage,
+body.is-clean-fullscreen #shellStage {
+  inset: 0 !important;
+  top: 0 !important;
+  height: 100% !important;
 }
 
 .shell-left,

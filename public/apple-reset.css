@@ -2118,3 +2118,17 @@ html[data-joytrans="1"] :where(.site-header, .panel, .card, .modal, dialog, .ani
 html[data-joytrans="1"] :where(.panel, .card, dialog, .anime4k-panel, .anime4k-toast) {
   background-color: var(--ap-surface-solid) !important;
 }
+
+/* Override Apple HUD display:flex !important rules when Home Clean Fullscreen is active */
+html body.page-home.is-clean-fullscreen .site-header,
+html body.page-home.is-clean-fullscreen header.home-status,
+html body.page-home.is-clean-fullscreen nav.side.ui,
+html body.page-home.is-clean-fullscreen .side,
+html body.page-home.is-clean-fullscreen .tools,
+html body.page-home.is-clean-fullscreen .ui,
+html body.page-home.is-clean-fullscreen .menus,
+html body.page-home.is-clean-fullscreen .banner,
+html body.page-home.is-clean-fullscreen .caption,
+html body.page-home.is-clean-fullscreen footer {
+  display: none !important;
+}

@@ -16,8 +16,8 @@ const {createPackTtsService}=require('./pack-tts-service.cjs');
 const {createCardMovieExportHandler}=require('./card-movie-export.cjs');
 const http=require('http'),https=require('https'),fs=require('fs'),path=require('path'),{execFile}=require('child_process');
 const base=__dirname;const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.m4a':'audio/mp4','.mp4':'video/mp4','.ttf':'font/ttf','.woff2':'font/woff2','.woff':'font/woff','.atlas':'text/plain'};
-const ramCache=new Map();let ramCacheBytes=0;const MAX_RAM_CACHE=256*1024*1024;
-function getCachedBuffer(filePath,size){if(size>32*1024*1024)return null;const hit=ramCache.get(filePath);if(hit){ramCache.delete(filePath);ramCache.set(filePath,hit);return hit;}try{const buf=fs.readFileSync(filePath);while(ramCacheBytes+buf.length>MAX_RAM_CACHE&&ramCache.size>0){const[oldKey,oldBuf]=ramCache.entries().next().value;ramCacheBytes-=oldBuf.length;ramCache.delete(oldKey);}if(ramCacheBytes+buf.length<=MAX_RAM_CACHE){ramCache.set(filePath,buf);ramCacheBytes+=buf.length;}return buf;}catch{return null;}}
+const ramCache=new Map();let ramCacheBytes=0;const MAX_RAM_CACHE=48*1024*1024;
+function getCachedBuffer(filePath,size){if(size>4*1024*1024)return null;const hit=ramCache.get(filePath);if(hit){ramCache.delete(filePath);ramCache.set(filePath,hit);return hit;}try{const buf=fs.readFileSync(filePath);while(ramCacheBytes+buf.length>MAX_RAM_CACHE&&ramCache.size>0){const[oldKey,oldBuf]=ramCache.entries().next().value;ramCacheBytes-=oldBuf.length;ramCache.delete(oldKey);}if(ramCacheBytes+buf.length<=MAX_RAM_CACHE){ramCache.set(filePath,buf);ramCacheBytes+=buf.length;}return buf;}catch{return null;}}
 function safe(root,p){const f=path.resolve(root,p);if(!f.startsWith(path.resolve(root)+path.sep))throw Error('Invalid path');return f;}
 const directHttpAgent=new http.Agent({keepAlive:true,maxSockets:32,keepAliveMsecs:15000});
 const directHttpsAgent=new https.Agent({keepAlive:true,maxSockets:32,keepAliveMsecs:15000});

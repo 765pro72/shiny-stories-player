@@ -618,23 +618,13 @@
 
   async function preloadRandomDynamicCards() {
     try {
-      // Warm core catalog datasets in parallel so navigating to any tab hits instant warm cache
-      const warmJsons = [
-        '/data/catalog.json',
-        '/data/voice-index.json',
-        '/music-catalog.json',
-        '/home-assets/catalog.json',
-        '/portraits.json',
-        '/guide-groups.json'
-      ].map(u => fetch(u).then(r => r.ok ? r.text() : null).catch(() => null));
-
       const r = await fetch('/data/card-media.json');
-      if (!r.ok) { await Promise.allSettled(warmJsons); return; }
+      if (!r.ok) return;
       const rows = await r.json();
       const movieCards = rows.filter(c => !c.metadataPending && !c.name?.includes('白いツバサ') && Array.isArray(c.movies) && c.movies.length && Array.isArray(c.images) && c.images.length);
-      if (!movieCards.length) { await Promise.allSettled(warmJsons); return; }
+      if (!movieCards.length) return;
 
-      // Pick 4 distinct random dynamic cards (cards, guide, voice, wardrobe)
+      // Pick 4 distinct random dynamic cards metadata (zero eager <video> decoder allocation)
       const shuffled = movieCards.slice().sort(() => Math.random() - 0.5);
       const keys = ['cards', 'guide', 'voice', 'wardrobe'];
       const picked = {};
@@ -649,47 +639,12 @@
         };
       });
       try { sessionStorage.setItem('shiny.preloadedBanners', JSON.stringify(picked)); } catch {}
-
-      // Actively preload ALL 4 poster images + ALL 4 dynamic hero card videos during boot!
-      const imgTasks = keys.map(k => new Promise(res => {
-        const im = new Image();
-        im.onload = im.onerror = () => res();
-        im.src = '/asset-original/' + picked[k].imagePath;
-        setTimeout(res, 2200);
-      }));
-      const vidTasks = keys.map(k => new Promise(res => {
-        const v = document.createElement('video');
-        v.muted = true;
-        v.preload = 'auto';
-        const done = () => { v.onloadeddata = v.oncanplay = v.onerror = null; res(); };
-        v.onloadeddata = v.oncanplay = v.onerror = done;
-        v.src = '/asset-original/' + picked[k].moviePath;
-        v.load();
-        setTimeout(done, 3600);
-      }));
-      await Promise.all([...warmJsons, ...imgTasks, ...vidTasks]);
     } catch {}
   }
 
   function warmBackgroundFramesDuringBoot(initialPage) {
-    const ua = navigator.userAgent || '';
-    const isLiteDevice = /ShinyStoriesAndroid|Android|JoyTrans|Droitong|HarmonyOS/i.test(ua)
-      || document.documentElement.dataset.android === '1'
-      || document.documentElement.dataset.joytrans === '1';
-    if (isLiteDevice) return Promise.resolve();
-
-    // Eagerly pre-mount key pages on desktop during boot so their dynamic banner <video> is ALREADY decoded & ready on first click!
-    const preloadPages = ['card-gallery.html', 'guide.html', 'voice-gallery.html', 'model-picker.html']
-      .filter(p => p !== initialPage);
-
-    return Promise.all(preloadPages.map(p => new Promise(res => {
-      const target = parseTarget(p);
-      const entry = getOrCreateFrame(target, true);
-      if (entry.ready) return res();
-      const onDone = () => { clearTimeout(t); res(); };
-      entry.iframe.addEventListener('load', onDone, { once: true });
-      const t = setTimeout(onDone, 3600);
-    })));
+    // Load heavy module iframes on-demand when the user navigates to them to keep boot RAM low.
+    return Promise.resolve();
   }
 
   function getOrCreateFrame(target, hiddenLoad = false, reload = false) {
@@ -824,18 +779,31 @@
         });
       }
 
-      // RAM Guard across Desktop & Mobile: bump active to MRU & evict oldest idle frames
+      // RAM Guard across Desktop & Mobile: bump active to MRU & evict oldest idle frames properly
+      const disposeFrameEntry = (entry) => {
+        if (!entry || entry.disposed) return;
+        entry.disposed = true;
+        try { entry.iframe.contentWindow?.postMessage({ type: 'shiny-shell-visibility', active: false }, location.origin); } catch {}
+        try {
+          const doc = entry.iframe.contentDocument;
+          if (doc) {
+            doc.querySelectorAll('video, audio').forEach(m => {
+              try { m.pause(); m.removeAttribute('src'); m.load(); } catch {}
+            });
+          }
+        } catch {}
+        try { entry.iframe.src = 'about:blank'; } catch {}
+        setTimeout(() => { try { entry.iframe.remove(); } catch {} }, 120);
+      };
       frames.delete(target.page);
       frames.set(target.page, nextEntry);
-      const maxFrames = isLiteShell ? 4 : 5;
+      const maxFrames = isLiteShell ? 3 : 4;
       if (frames.size > maxFrames) {
-        const keep = new Set(['index.html', 'music.html', activePage].filter(Boolean));
+        const keep = new Set(['index.html', activePage, musicState.song ? 'music.html' : null].filter(Boolean));
         for (const [pg, entry] of [...frames.entries()]) {
           if (!keep.has(pg) && frames.size > maxFrames) {
-            entry.disposed = true;
-            try { entry.iframe.remove(); } catch {}
-            try { entry.iframe.src = 'about:blank'; } catch {}
             frames.delete(pg);
+            disposeFrameEntry(entry);
           }
         }
       }
@@ -1788,13 +1756,14 @@
   let wasFullscreenBeforeClean = false;
 
   function syncFullscreenUI(flag) {
+    const wasFs = isTrueFullscreen;
     isTrueFullscreen = !!flag;
     document.documentElement.dataset.fullscreen = isTrueFullscreen ? '1' : '0';
     requestAnimationFrame(() => {
       measureActivePill(true);
       updateIslandPlacement();
     });
-    if (!isTrueFullscreen && document.body.classList.contains('is-clean-fullscreen')) {
+    if (wasFs && !isTrueFullscreen && document.body.classList.contains('is-clean-fullscreen')) {
       elHeader.classList.remove('is-hidden');
       document.body.classList.remove('is-clean-fullscreen');
       try {
@@ -2317,6 +2286,9 @@
   }
 
   let lastNotifiedUpdateAt = null;
+  window.desktop?.getUpdateState?.().then(s => {
+    if (s?.finishedAt && !lastNotifiedUpdateAt) lastNotifiedUpdateAt = s.finishedAt;
+  }).catch(() => {});
   window.__shinyShell = {
     version: '2026.11.20-prism',
     navigate,
