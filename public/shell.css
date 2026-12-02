@@ -573,6 +573,15 @@ html[data-desktop-chrome="overlay"] .shell-header {
   -webkit-app-region: drag;
 }
 
+html[data-fullscreen="1"][data-desktop-chrome="overlay"] .shell-header {
+  padding-right: 20px !important;
+  -webkit-app-region: no-drag;
+}
+
+html[data-fullscreen="1"] .shell-drag-strip {
+  display: none !important;
+}
+
 .shell-header .prism-dock {
   position: absolute;
   left: 50%;
@@ -977,6 +986,12 @@ html[data-theme="dark"] .dock-pill {
 
 html[data-theme="light"] .util-btn .ic-sun { display: none; }
 html[data-theme="dark"] .util-btn .ic-moon { display: none; }
+html:not([data-fullscreen="1"]) .util-btn.util-fullscreen .ic-fs-exit { display: none; }
+html[data-fullscreen="1"] .util-btn.util-fullscreen .ic-fs-enter { display: none; }
+html[data-fullscreen="1"] .util-btn.util-fullscreen {
+  color: var(--sh-accent);
+  border-color: var(--sh-accent);
+}
 
 /* ── Apple Dynamic Island (顶部灵动岛音乐胶囊) ── */
 .island-anchor {

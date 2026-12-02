@@ -10,6 +10,7 @@ const btnCleanScreen=$('#btnCleanScreen'),cleanExitPill=$('#cleanExitPill');
 let cleanPillTimer=0;
 function setCleanFullscreen(active){
  const isClean=!!active;
+ const inShell=window.parent!==window&&!!window.parent?.__shinyShell;
  document.body.classList.toggle('is-clean-fullscreen',isClean);
  $('.screen')?.classList.toggle('is-clean-fullscreen',isClean);
  if(cleanExitPill){
@@ -18,15 +19,18 @@ function setCleanFullscreen(active){
  }
  if(isClean){
   if(window.homeStage?.stop)window.homeStage.stop(true);
-  try{if(!document.fullscreenElement&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});}catch{}
+  if(!inShell){try{if(!document.fullscreenElement&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});}catch{}}
   try{window.parent?.postMessage?.({type:'shiny-clean-fullscreen',active:true},location.origin);}catch{}
   clearTimeout(cleanPillTimer);
   cleanPillTimer=setTimeout(()=>{if(cleanExitPill)cleanExitPill.classList.add('faded');},3200);
  }else{
-  try{if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{});}catch{}
+  if(!inShell){try{if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{});}catch{}}
   try{window.parent?.postMessage?.({type:'shiny-clean-fullscreen',active:false},location.origin);}catch{}
  }
 }
+window.addEventListener('message',e=>{
+ if(e.origin===location.origin&&e.data?.type==='shiny-clean-fullscreen-exit'&&document.body.classList.contains('is-clean-fullscreen'))setCleanFullscreen(false);
+});
 if(btnCleanScreen)btnCleanScreen.onclick=()=>setCleanFullscreen(true);
 const ambientFrameBtn=$('#ambientFrameBtn');if(ambientFrameBtn)ambientFrameBtn.onclick=()=>{try{(window.parent?.PrismHub?.openAmbientFrame||window.PrismHub?.openAmbientFrame)?.()}catch{}};
 if(cleanExitPill)cleanExitPill.onclick=()=>setCleanFullscreen(false);

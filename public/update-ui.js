@@ -3,18 +3,19 @@
   const desktop=window.desktop;if(!desktop?.startUpdate||!desktop.getUpdateState)return;
   let current={status:'idle'},panel,monitor,lastFinished;
   const element=(tag,text,cls)=>{const node=document.createElement(tag);node.textContent=text||'';if(cls)node.className=cls;return node};
-  function emitContentUpdated(summary){
+  function emitContentUpdated(summary,opts={}){
     try{window.clearDatasetCache?.();}catch{}
     try{
       if(window.parent!==window&&window.parent.__shinyShell?.notifyContentUpdated){
-        window.parent.__shinyShell.notifyContentUpdated(summary);
+        window.parent.__shinyShell.notifyContentUpdated(summary,opts);
         return;
       }
     }catch{}
     window.dispatchEvent(new CustomEvent('content-updated',{detail:summary}));
   }
   const elapsed=ms=>{const seconds=Math.floor(ms/1000);return Math.floor(seconds/60)+'分'+String(seconds%60).padStart(2,'0')+'秒'};
-  function render(state){
+  function render(state,opts={}){
+    const initial=!!opts.initial;
     current=state;const running=state.status==='running',complete=state.status==='complete';
     monitor.hidden=state.status==='idle';monitor.dataset.state=state.status;
     monitor.textContent=running?'↻ 后台更新 · '+elapsed(state.elapsedMs||0):complete?'✓ 更新完成':'! 更新未完成';
@@ -26,7 +27,14 @@
     const retry=panel.querySelector('.update-retry');retry.hidden=running;retry.textContent=complete?'再次检查':'重试更新';
     panel.querySelector('.update-background-close').textContent=running?'后台继续':'关闭';panel.querySelector('.update-refresh').hidden=!complete;
     for(const button of document.querySelectorAll('#update')){button.title=running?'更新正在后台进行，点击查看进度':'检查全部内容更新';const small=button.querySelector('small');if(small)small.textContent=running?'更新中':'更新'}
-    if(complete&&lastFinished!==state.finishedAt){lastFinished=state.finishedAt;emitContentUpdated(state.summary)}
+    if(complete&&state.finishedAt){
+      if(initial){
+        lastFinished=state.finishedAt;
+      }else if(lastFinished!==state.finishedAt){
+        lastFinished=state.finishedAt;
+        emitContentUpdated(state.summary,{finishedAt:state.finishedAt});
+      }
+    }
   }
   async function start(){
     panel.showModal();
@@ -40,7 +48,7 @@
     const heading=element('h2','内容更新'),message=element('p','','update-message'),meta=element('p','','update-elapsed'),history=element('ol'),actions=element('div','','update-panel-actions');
     message.setAttribute('role','status');const retry=element('button','重试更新','update-retry'),close=element('button','后台继续','update-background-close');retry.type=close.type='button';retry.onclick=start;close.onclick=()=>panel.close();
     const refresh=element('button','刷新目录','update-refresh');refresh.type='button';refresh.hidden=true;
-    refresh.onclick=()=>{emitContentUpdated(current.summary);panel.close();};
+    refresh.onclick=()=>{emitContentUpdated(current.summary,{finishedAt:current.finishedAt,force:true});panel.close();};
     panel.addEventListener('click',e=>{if(e.target===panel)panel.close();});
     actions.append(refresh,retry,close);const warnings=element('p','','update-warnings');warnings.hidden=true;panel.append(heading,message,meta,warnings,history,actions);
     monitor=element('button','','update-monitor');monitor.type='button';monitor.hidden=true;monitor.setAttribute('aria-label','查看后台更新进度');
@@ -71,7 +79,7 @@
     monitor.onclick=()=>{if(!mDrag?.moved)panel.showModal();};
     document.body.append(monitor,panel);
     window.ShinyUpdates={open:start};for(const button of document.querySelectorAll('#update'))button.onclick=e=>{e?.preventDefault?.();start();};
-    desktop.onUpdateState(render);desktop.getUpdateState().then(render).catch(()=>{});
+    desktop.onUpdateState(state=>render(state,{initial:false}));desktop.getUpdateState().then(state=>render(state,{initial:true})).catch(()=>{});
   }
   document.readyState==='loading'?document.addEventListener('DOMContentLoaded',init,{once:true}):init();
 })();

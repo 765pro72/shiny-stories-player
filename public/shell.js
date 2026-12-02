@@ -83,6 +83,7 @@
   const elTip = $('#shellTip');
   const elBtnSpotlight = $('#btnSpotlight');
   const elBtnTheme = $('#btnTheme');
+  const elBtnFullscreen = $('#btnFullscreen');
   const elBtnContinue = $('#btnContinue');
 
   // Dynamic Island elements
@@ -729,8 +730,9 @@
       entry.stale = false;
       entry.url = target.url;
       if (!forceReload && prevUrl.pathname === nextUrl.pathname && prevUrl.search === nextUrl.search && nextUrl.hash) {
-        try { entry.iframe.contentWindow.location.hash = nextUrl.hash; } catch { entry.iframe.src = target.url; }
+        try { entry.iframe.contentWindow.location.hash = nextUrl.hash; } catch { entry.ready = false; entry.iframe.src = target.url; }
       } else {
+        entry.ready = false;
         entry.iframe.src = target.url;
       }
     }
@@ -837,14 +839,26 @@
     };
 
     const waitChildPaint = (cb) => {
+      let settled = false;
+      const once = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(fallbackTimer);
+        cb();
+      };
+      const fallbackTimer = setTimeout(once, 140);
+      if (isLiteShell) {
+        requestAnimationFrame(() => requestAnimationFrame(once));
+        return;
+      }
       try {
         const cw = nextEntry.iframe.contentWindow;
         if (cw && typeof cw.requestAnimationFrame === 'function') {
-          cw.requestAnimationFrame(() => cw.requestAnimationFrame(cb));
+          cw.requestAnimationFrame(() => cw.requestAnimationFrame(once));
           return;
         }
       } catch {}
-      requestAnimationFrame(() => requestAnimationFrame(cb));
+      requestAnimationFrame(() => requestAnimationFrame(once));
     };
 
     // Wait for a newly created iframe's first paint before swapping (ZERO cold-load blank flash)
@@ -1751,6 +1765,72 @@
     });
 
     elBtnSpotlight.addEventListener('click', openSpotlight);
+
+    const isPureAndroid = document.documentElement.dataset.android === '1'
+      && document.documentElement.dataset.joytrans !== '1'
+      && !window.desktop?.setFullScreen;
+    if (elBtnFullscreen) {
+      elBtnFullscreen.hidden = isPureAndroid;
+      elBtnFullscreen.addEventListener('click', () => {
+        toggleTrueFullscreen().catch(() => {});
+      });
+    }
+    window.desktop?.isFullScreen?.().then(syncFullscreenUI).catch(() => {});
+    window.desktop?.onFullScreenChange?.(syncFullscreenUI);
+    document.addEventListener('fullscreenchange', () => {
+      if (!window.desktop?.setFullScreen) syncFullscreenUI(!!document.fullscreenElement);
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'F11' && !e.ctrlKey && !e.altKey && !e.metaKey && !window.desktop?.setFullScreen) {
+        e.preventDefault();
+        toggleTrueFullscreen().catch(() => {});
+      }
+    });
+  }
+
+  let isTrueFullscreen = false;
+  let wasFullscreenBeforeClean = false;
+
+  function syncFullscreenUI(flag) {
+    isTrueFullscreen = !!flag;
+    document.documentElement.dataset.fullscreen = isTrueFullscreen ? '1' : '0';
+    if (elBtnFullscreen) {
+      elBtnFullscreen.classList.toggle('is-active', isTrueFullscreen);
+      elBtnFullscreen.setAttribute('aria-pressed', String(isTrueFullscreen));
+      elBtnFullscreen.dataset.tip = isTrueFullscreen ? '退出真全屏  F11' : '真全屏  F11';
+    }
+    requestAnimationFrame(() => {
+      measureActivePill(true);
+      updateIslandPlacement();
+    });
+    if (!isTrueFullscreen && document.body.classList.contains('is-clean-fullscreen')) {
+      elHeader.classList.remove('is-hidden');
+      document.body.classList.remove('is-clean-fullscreen');
+      try {
+        frames.get('index.html')?.iframe?.contentWindow?.postMessage({ type: 'shiny-clean-fullscreen-exit' }, location.origin);
+      } catch {}
+    }
+  }
+
+  async function setTrueFullscreen(flag) {
+    const want = !!flag;
+    if (window.desktop?.setFullScreen) {
+      const res = await window.desktop.setFullScreen(want);
+      syncFullscreenUI(res);
+      return res;
+    }
+    if (want && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+      await document.documentElement.requestFullscreen();
+    } else if (!want && document.fullscreenElement && document.exitFullscreen) {
+      await document.exitFullscreen();
+    }
+    const nowFs = !!document.fullscreenElement;
+    syncFullscreenUI(nowFs);
+    return nowFs;
+  }
+
+  async function toggleTrueFullscreen() {
+    return setTrueFullscreen(!isTrueFullscreen);
   }
 
   /* ── 8. Apple macOS Spotlight Command Palette (Ctrl+K) ──────────────── */
@@ -2141,18 +2221,20 @@
         renderIsland();
       }
     } else if (msg.type === 'shiny-clean-fullscreen') {
-      elHeader.classList.toggle('is-hidden', !!msg.active);
-      document.body.classList.toggle('is-clean-fullscreen', !!msg.active);
+      const active = !!msg.active;
+      if (active && !document.body.classList.contains('is-clean-fullscreen')) {
+        wasFullscreenBeforeClean = isTrueFullscreen;
+      }
+      elHeader.classList.toggle('is-hidden', active);
+      document.body.classList.toggle('is-clean-fullscreen', active);
       const refreshHome = () => {
         try { frames.get('index.html')?.iframe?.contentWindow?.postMessage({ type: 'shiny-home-refresh-canvas' }, location.origin); } catch {}
       };
-      try {
-        if (msg.active && !document.fullscreenElement && document.documentElement.requestFullscreen) {
-          document.documentElement.requestFullscreen().catch(() => {});
-        } else if (!msg.active && document.fullscreenElement && document.exitFullscreen) {
-          document.exitFullscreen().catch(() => {});
-        }
-      } catch {}
+      if (active) {
+        if (!isTrueFullscreen) setTrueFullscreen(true).catch(() => {});
+      } else {
+        if (!wasFullscreenBeforeClean && isTrueFullscreen) setTrueFullscreen(false).catch(() => {});
+      }
       requestAnimationFrame(refreshHome);
       setTimeout(refreshHome, 140);
     }
@@ -2242,6 +2324,7 @@
     window.addEventListener('touchcancel', () => { activeSwipe = false; setSwipeHint(0, ''); }, { passive: true });
   }
 
+  let lastNotifiedUpdateAt = null;
   window.__shinyShell = {
     version: '2026.11.20-prism',
     navigate,
@@ -2251,7 +2334,11 @@
       navigate('index.html');
       return true;
     },
-    notifyContentUpdated(summary) {
+    notifyContentUpdated(summary, opts = {}) {
+      const finishedAt = opts?.finishedAt || summary?.finishedAt || null;
+      const force = !!opts?.force;
+      if (!force && finishedAt && finishedAt === lastNotifiedUpdateAt) return;
+      if (finishedAt) lastNotifiedUpdateAt = finishedAt;
       try { window.__shinyDataMem?.clear?.(); } catch {}
       try { window.clearDatasetCache?.(); } catch {}
       const reloadable = new Set(['guide.html', 'model-picker.html', 'voice-gallery.html', 'custom-story.html']);
@@ -2284,6 +2371,9 @@
     getMusicState: () => musicState,
     activePage: () => activePage,
     activeWindow: () => frames.get(activePage)?.iframe?.contentWindow || window,
+    setFullScreen: setTrueFullscreen,
+    toggleFullScreen: toggleTrueFullscreen,
+    isFullScreen: () => isTrueFullscreen,
     updateMusic(partial) {
       applyIncomingMusicState(partial);
     },

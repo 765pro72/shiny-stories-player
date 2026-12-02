@@ -283,11 +283,14 @@
       } catch {}
     }, true);
 
-    // Forward global Spotlight (Ctrl+K) & Alt+1..7 shortcuts from inside iframes
+    // Forward global Spotlight (Ctrl+K), F11 fullscreen & Alt+1..7 shortcuts from inside iframes
     window.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         window.parent.__shinyShell.openSpotlight?.();
+      } else if (e.key === 'F11' && !e.ctrlKey && !e.altKey && !e.metaKey && !window.desktop?.setFullScreen) {
+        e.preventDefault();
+        window.parent.__shinyShell.toggleFullScreen?.();
       } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key >= '1' && e.key <= '7') {
         const pages = ['index.html','guide.html','card-gallery.html','voice-gallery.html','model-picker.html','music.html','custom-story.html'];
         const target = pages[Number(e.key) - 1];
