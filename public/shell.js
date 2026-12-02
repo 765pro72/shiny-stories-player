@@ -704,6 +704,7 @@
       entry = { iframe, url: target.url, ready: false };
       frames.set(target.page, entry);
       iframe.addEventListener('load', () => {
+        if (entry.disposed) return;
         entry.ready = true;
         syncFrameThemeAndFont(iframe);
         if (target.page === activePage) {
@@ -823,14 +824,17 @@
         });
       }
 
-      // RAM Guard across Desktop & Mobile: evict oldest idle frames and release their WebGL/V8 memory
+      // RAM Guard across Desktop & Mobile: bump active to MRU & evict oldest idle frames
+      frames.delete(target.page);
+      frames.set(target.page, nextEntry);
       const maxFrames = isLiteShell ? 4 : 5;
       if (frames.size > maxFrames) {
         const keep = new Set(['index.html', 'music.html', activePage].filter(Boolean));
         for (const [pg, entry] of [...frames.entries()]) {
           if (!keep.has(pg) && frames.size > maxFrames) {
-            try { entry.iframe.src = 'about:blank'; } catch {}
+            entry.disposed = true;
             try { entry.iframe.remove(); } catch {}
+            try { entry.iframe.src = 'about:blank'; } catch {}
             frames.delete(pg);
           }
         }
@@ -2196,7 +2200,7 @@
       try { localStorage.setItem('shiny.bgMusicEnabled', String(enabled)); } catch {}
       if (!enabled) {
         closeIslandPopover();
-        if (elDynamicIsland) elDynamicIsland.hidden = true;
+        if (elIslandAnchor) elIslandAnchor.hidden = true;
       } else {
         if (!musicState.song) {
           try {
@@ -2204,7 +2208,8 @@
             musicState.song = (saved && saved.title) ? saved : { title: 'Spread the Wings!!', titleZh: '283 音乐馆', vocalists: '283 Production', cover: '/app-icon.png', duration: 240 };
           } catch {}
         }
-        if (elDynamicIsland) elDynamicIsland.hidden = false;
+        updateIslandVisibility();
+        updateIslandPlacement();
         renderIsland();
       }
     } else if (msg.type === 'shiny-clean-fullscreen') {

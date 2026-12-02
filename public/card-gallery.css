@@ -191,3 +191,96 @@ html[data-theme="dark"] .cg-comics-btn {
   gap: 10px !important;
 }
 
+/* ── Custom Draggable Card Signature & Combined Movie Export ── */
+.card-sign-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+}
+.card-sign-layer[hidden] {
+  display: none !important;
+}
+.card-sign-item {
+  position: absolute;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  border-radius: 8px;
+  padding: 4px;
+  border: 1.5px dashed transparent;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.card-sign-item:hover,
+.card-sign-item.is-dragging {
+  border-color: rgba(244, 114, 182, 0.85);
+  background: rgba(15, 23, 42, 0.18);
+}
+.card-sign-item.is-dragging {
+  cursor: grabbing;
+}
+.card-sign-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.38));
+}
+#cardImageViewport:fullscreen .card-sign-item:not(.is-dragging) {
+  border-color: transparent;
+  background: transparent;
+}
+.card-sign-controls {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  font-size: 11px;
+}
+.card-sign-controls[hidden] {
+  display: none !important;
+}
+.card-sign-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.card-sign-controls input[type="range"] {
+  width: 68px;
+  accent-color: #ec4899;
+}
+#btnCardSignToggle.is-active {
+  background: linear-gradient(135deg, #ec4899, #8b5cf6);
+  color: #fff;
+  border-color: transparent;
+}
+#btnExportMovie {
+  background: linear-gradient(135deg, #0ea5e9, #6366f1);
+  color: #fff;
+  border-color: transparent;
+  font-weight: 600;
+}
+#btnExportMovie:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+@media (max-width: 720px) {
+  .card-sign-controls {
+    width: 100%;
+    border-radius: 12px;
+    padding: 6px 10px;
+  }
+  .card-sign-controls input[type="range"] {
+    width: 56px;
+  }
+}
+

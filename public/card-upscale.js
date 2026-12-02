@@ -50,6 +50,7 @@
       // picture and stuttered, and it covered the native controls. Stills keep the overlay.
       wrapper.style.setProperty('--card-zoom', zoom);
       status.textContent = '影片按原画质播放（实时超分只用于卡面静图）。';
+      window.dispatchEvent(new CustomEvent('card-video-render-ready', { detail: { wrapper, media } }));
       return;
     }
     else element.style.display = 'none';
@@ -59,6 +60,7 @@
     wrapper.append(app.view); app.view.style.width = '100%'; app.view.style.height = '100%'; app.view.style.objectFit = 'contain';
     app.view.style.pointerEvents = 'none'; controller = ShinyAnime4K.attach(app, { fill: true,monitorPerformance:()=>video&&!media.paused&&!media.ended });
     wrapper.style.setProperty('--card-zoom', zoom); app.render();
+    window.dispatchEvent(new CustomEvent('card-image-render-ready', { detail: { wrapper, media } }));
   }
   async function failed(){const failedMedia=media,token=generation;if(!failedMedia)return;retry.hidden=false;const code=failedMedia.error?.code;status.textContent=code===3?'视频解码失败，请重新加载。':code===4?'视频不可播放，正在检查资源请求…':'素材加载失败，正在检查资源请求…';try{const url=new URL(failedMedia.currentSrc||failedMedia.src,location.href),key=url.pathname.replace(/^\/asset(?:-original)?\//,'');const result=await fetch('/api/resource-error?key='+encodeURIComponent(key)).then(r=>r.json());if(token!==generation||media!==failedMedia)return;status.textContent=result.message?'素材拉取失败：'+result.message:code===3?'视频解码失败，请重新加载；原文件未修改。':code===4?'视频格式不可播放，或返回的素材无效。':'素材加载失败，请重新加载。'}catch{if(token===generation)status.textContent='素材加载失败，请重新加载。'}}
   function show(element) {
@@ -77,8 +79,21 @@
   save.onclick = () => {
     if (!controller?.active || (controller.isReady&&!controller.isReady()) || media?.tagName === 'VIDEO') { status.textContent = '先开启超分，再保存处理后的卡面。'; return; }
     app.renderer.once('postrender', () => {
-      const link = document.createElement('a'); link.download = (document.querySelector('#cardTitle').textContent + (controller.effectiveMode==='artcnn'?'-ArtCNN.png':'-Anime4K.png')).replace(/[\\/:*?"<>|]/g, '_');
-      const output=controller.exportImage?.()||controller.output;if(output.toDataURL)link.href=output.toDataURL('image/png');else{const canvas=document.createElement('canvas');canvas.width=output.naturalWidth||output.width;canvas.height=output.naturalHeight||output.height;canvas.getContext('2d').drawImage(output,0,0);link.href=canvas.toDataURL('image/png')} link.click(); status.textContent = '已导出当前档位的超分卡面。';
+      const signed = !!window.cardSignatureOverlay?.isActive?.();
+      const link = document.createElement('a'); link.download = (document.querySelector('#cardTitle').textContent + (controller.effectiveMode==='artcnn'?'-ArtCNN':'-Anime4K') + (signed ? '-signed.png' : '.png')).replace(/[\\/:*?"<>|]/g, '_');
+      const output=controller.exportImage?.()||controller.output;
+      if (!signed && output.toDataURL) {
+        link.href=output.toDataURL('image/png');
+      } else {
+        const canvas=document.createElement('canvas');
+        canvas.width=output.naturalWidth||output.width;
+        canvas.height=output.naturalHeight||output.height;
+        const ctx=canvas.getContext('2d');
+        ctx.drawImage(output,0,0);
+        if (signed) window.cardSignatureOverlay.drawOnCanvas(ctx, canvas.width, canvas.height);
+        link.href=canvas.toDataURL('image/png');
+      }
+      link.click(); status.textContent = signed ? '已导出带自定义签名的超分卡面。' : '已导出当前档位的超分卡面。';
     }); app.render();
   };
   window.cardUpscale = {

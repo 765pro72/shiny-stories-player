@@ -1,5 +1,6 @@
 const $=s=>document.querySelector(s),perPage=60;
 let cards=[],filtered=[],page=0,current=null,currentIdol='',currentUnit='',pt=null,lines=[],activeMedia=null,cardZoom=1,cardOrigin=null;
+let currentSignPath='',activeMediaType='image',activeMediaKind='',currentMovieExportInfo=null;
 let overrides=JSON.parse((window.desktop?.getState()?.overrides)||localStorage.getItem('overrides')||'{}');
 const volume=Number(localStorage.getItem('volume')||40);
 const asset=p=>'/asset-original/'+p;
@@ -191,6 +192,7 @@ function mountCardSignature(c) {
   const num = parseInt(String(c?.id || '').slice(3, 6), 10);
   const oid = num === 91 ? 'staff' : (Number.isFinite(num) ? String(num) : '');
   const sp = oid ? extrasSignatures[oid] : '';
+  currentSignPath = sp || '';
   if (!sp) {
     if (img) img.hidden = true;
     return;
@@ -199,7 +201,9 @@ function mountCardSignature(c) {
     img = document.createElement('img');
     img.className = 'card-detail-sign';
     img.alt = '官方亲笔签名';
-    img.style.cssText = 'height:34px;width:auto;max-width:130px;object-fit:contain;margin-left:auto;margin-right:10px;opacity:0.9;pointer-events:none;';
+    img.title = '点击将签名贴到卡面/视频上自由拖动';
+    img.style.cssText = 'height:34px;width:auto;max-width:130px;object-fit:contain;margin-left:auto;margin-right:10px;opacity:0.9;cursor:pointer;pointer-events:auto;';
+    img.onclick = () => toggleCardSignature();
     const closeBtn = $('#closeCard');
     if (closeBtn) head.insertBefore(img, closeBtn);
     else head.append(img);
@@ -217,15 +221,20 @@ function showMedia(item,type){
   clearCardMovie();video.removeAttribute('src');video.muted=false;video.load();
   if(cardVoiceAudio){cardVoiceAudio.onerror=null;cardVoiceAudio.pause();cardVoiceAudio.removeAttribute('src');}
   if(cardBgmAudio){cardBgmAudio.pause();cardBgmAudio.removeAttribute('src');}
-  currentMovieIsCostume=false;currentMovieHasBgm=false;
-  activeMedia=type==='image'?item:null;$('.card-media-tools').hidden=type==='pm_spine';$('.card-media-tools').dataset.kind=type==='image'?'image':'video';$('#cardImageViewport').hidden=type!=='image';$('#downloadMovie').hidden=type!=='movie';setCardZoom(1);
+  currentMovieIsCostume=false;currentMovieHasBgm=false;currentMovieExportInfo=null;
+  activeMedia=type==='image'?item:null;activeMediaType=type;activeMediaKind=item?.kind||'';
+  $('.card-media-tools').hidden=type==='pm_spine';$('.card-media-tools').dataset.kind=type==='image'?'image':'video';$('#cardImageViewport').hidden=type!=='image';$('#downloadMovie').hidden=type!=='movie';
+  if(btnExportMovie)btnExportMovie.hidden=(type!=='movie'&&type!=='pm_movie');
+  setCardZoom(1);
   activeMovieItem=type==='movie'?item:null;
   btnVoiceToggle.hidden=type!=='movie';btnBgmToggle.hidden=type!=='movie';
-  if(type==='image'){video.hidden=true;if(pmHost)pmHost.hidden=true;img.hidden=false;movieSubtitleBar.hidden=true;img.src=asset(item.path);window.cardUpscale?.show(img);$('#cardMediaStatus').textContent=item.label+' · 可缩放并保存'}
+  if(type==='image'){video.hidden=true;if(pmHost)pmHost.hidden=true;img.hidden=false;movieSubtitleBar.hidden=true;img.src=asset(item.path);window.cardUpscale?.show(img);$('#cardMediaStatus').textContent=item.label+' · 可缩放并保存';syncSignatureOverlayForCurrentMedia();}
   else if(type==='pm_movie'){
     img.hidden=true;if(pmHost)pmHost.hidden=true;video.hidden=false;movieSubtitleBar.hidden=true;
+    currentMovieExportInfo={moviePath:item.path,voicePath:'',bgmPath:'',useMovieAudio:true};
     video.muted=false;video.loop=true;video.src='/asset-original/'+item.path;video.load();video.play().catch(()=>{});
     $('#cardMediaStatus').textContent=`${item.label} · 官方 UR 动态插画视频`;
+    syncSignatureOverlayForCurrentMedia();
   }
   else if(type==='pm_spine'){
     img.hidden=true;video.hidden=true;movieSubtitleBar.hidden=true;
@@ -273,6 +282,7 @@ function showMedia(item,type){
     const isCostume=item.kind==='costume'||String(item.path||'').includes('/card_costume/');
     const movieId=String(item.path||'').split('/').pop().replace(/\.mp4$/i,'');
     const vKind=(isCostume||item.kind==='awake')?'awake':'gasha';
+    currentMovieExportInfo={moviePath:item.path,voicePath:'',bgmPath:'',useMovieAudio:isCostume};
     const applyMovieAudio=()=>{
       if(activeMovie!==movie||!$('#cardDetail').open)return;
       const voiceInfo=cardVoiceIndex?.get(String(card.id));
@@ -281,6 +291,7 @@ function showMedia(item,type){
       const sePath=audioInfo?.se||(/^\d{8,}$/.test(movieId)?`sounds/se/event/${movieId}.m4a`:'');
       const voicePath=voiceEntry?.key||'';
       const hasBgm=Boolean(audioInfo?.bgm);
+      currentMovieExportInfo={moviePath:item.path,voicePath:sePath||voicePath,bgmPath:audioInfo?.bgm||'',useMovieAudio:isCostume};
       if(isCostume&&!sePath&&!voicePath&&!hasBgm){
         currentMovieIsCostume=true;
         currentMovieHasBgm=false;
@@ -306,9 +317,12 @@ function showMedia(item,type){
         if(activeMovie!==movie||!$('#cardDetail').open)return;
         if(voicePath&&audioPath!==voicePath){
           audioPath=voicePath;
+          if(currentMovieExportInfo)currentMovieExportInfo.voicePath=voicePath;
           cardVoiceAudio.src=asset(voicePath);
           if(!video.paused&&!video.seeking)movie.resumeVoice();
         }else{
+          if(currentMovieExportInfo)currentMovieExportInfo.voicePath='';
+          if(isCostume)video.muted=!cardVoiceEnabled;
           cardVoiceAudio.onerror=null;
           cardVoiceAudio.removeAttribute('src');
         }
@@ -347,6 +361,7 @@ function showMedia(item,type){
     };
     if(cardMovieAudioIndex&&cardVoiceIndex)applyMovieAudio();
     else Promise.all([cardMovieAudioReady,cardVoiceReady]).then(applyMovieAudio);
+    syncSignatureOverlayForCurrentMedia();
   }
 }
 async function downloadCurrentMovie(){
@@ -365,7 +380,25 @@ async function downloadCurrentMovie(){
   const b=$('#downloadMovie');await window.downloadResources([...new Set(keys)],b);
 }
 function setCardZoom(value){cardZoom=Math.min(4,Math.max(.5,value));$('#fullCard').style.setProperty('--card-zoom',cardZoom);$('#cardZoomValue').textContent=Math.round(cardZoom*100)+'%';window.cardUpscale?.setZoom(cardZoom)}
-function saveCurrentCard(){if(!activeMedia)return;const a=document.createElement('a');a.href=asset(activeMedia.path);a.download=`${current?.name||current?.id||'card'}-${activeMedia.label||activeMedia.kind}.jpg`.replace(/[\\/:*?"<>|]/g,'_');document.body.append(a);a.click();a.remove()}
+function saveCurrentCard(){
+  if(!activeMedia)return;
+  const baseName=`${current?.name||current?.id||'card'}-${activeMedia.label||activeMedia.kind}`.replace(/[\\/:*?"<>|]/g,'_');
+  const fullImg=$('#fullCard');
+  if(window.cardSignatureOverlay?.isActive?.()&&fullImg?.naturalWidth&&fullImg?.naturalHeight){
+    const canvas=document.createElement('canvas');
+    canvas.width=fullImg.naturalWidth;
+    canvas.height=fullImg.naturalHeight;
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(fullImg,0,0,canvas.width,canvas.height);
+    window.cardSignatureOverlay.drawOnCanvas(ctx,canvas.width,canvas.height);
+    const a=document.createElement('a');
+    a.href=canvas.toDataURL('image/png');
+    a.download=`${baseName}-signed.png`;
+    document.body.append(a);a.click();a.remove();
+    return;
+  }
+  const a=document.createElement('a');a.href=asset(activeMedia.path);a.download=`${baseName}.jpg`;document.body.append(a);a.click();a.remove();
+}
 function showStories(){$('#cardDetail').dataset.content='stories';clearCardMovie();clearPictureMotionSpine();window.cardUpscale?.clear();$('#mediaTabs').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.key==='stories'));$('#cardMediaPane').hidden=true;$('#cardStoryPane').hidden=false}
 function renderTabs(c){
   const tabs=$('#mediaTabs');tabs.replaceChildren();
@@ -443,6 +476,344 @@ btnVoiceToggle.onclick=()=>{
 };
 const btnBgmToggle=document.createElement('button');btnBgmToggle.id='btnCardBgmToggle';btnBgmToggle.className='btn-card-voice-toggle';btnBgmToggle.textContent=cardBgmEnabled?'🎵 剧情原配BGM：开':'🔇 剧情原配BGM：关';btnBgmToggle.onclick=()=>{if(!currentMovieHasBgm)return;cardBgmEnabled=!cardBgmEnabled;localStorage.setItem('shiny.cardBgmEnabled',cardBgmEnabled?'1':'0');syncMovieBgmButton();if(!cardBgmEnabled){cardBgmAudio?.pause();}else if($('#cardDetail').dataset.content==='movie'&&!$('#cardMovie').paused&&cardBgmAudio?.src){cardBgmAudio.play().catch(()=>{});}};
 mediaTools.append(btnVoiceToggle,btnBgmToggle);
+
+// ── Combined Video + Audio + Signature Export & Draggable Signature Overlay ──
+const btnExportMovie=document.createElement('button');
+btnExportMovie.id='btnExportMovie';
+btnExportMovie.type='button';
+btnExportMovie.hidden=true;
+btnExportMovie.textContent='🎬 导出合成视频';
+btnExportMovie.title='将视频、配音/音效、BGM 与自定义签名合成为单个文件下载';
+const dlBtn=$('#downloadMovie');
+if(dlBtn)dlBtn.after(btnExportMovie);
+else mediaTools.append(btnExportMovie);
+
+const SIGN_STORAGE_KEY='shiny.cardSignatures';
+const SIGN_DEFAULT={x:0.82,y:0.84,scale:0.22,rotate:0,opacity:0.95};
+let signStore=null;
+function readSignStore(){
+  if(signStore)return signStore;
+  try{signStore=JSON.parse(localStorage.getItem(SIGN_STORAGE_KEY)||'{}')||{};}catch{signStore={};}
+  return signStore;
+}
+function writeSignStore(){
+  const store=readSignStore();
+  const keys=Object.keys(store).filter(k=>k!=='_last');
+  while(keys.length>500){delete store[keys.shift()];}
+  try{localStorage.setItem(SIGN_STORAGE_KEY,JSON.stringify(store));}catch{}
+}
+function signKey(type=activeMediaType,kind=activeMediaKind){
+  return current?`${current.id}:${type}:${kind||'default'}`:'';
+}
+function getSignState(){
+  const store=readSignStore();
+  const k=signKey();
+  if(k&&store[k])return {...SIGN_DEFAULT,...store[k]};
+  if(current&&(activeMediaType==='movie'||activeMediaType==='pm_movie')){
+    const prefix=`${current.id}:image:`;
+    const imgKey=Object.keys(store).find(x=>x.startsWith(prefix)&&store[x]?.enabled);
+    if(imgKey)return {...SIGN_DEFAULT,...store[imgKey],enabled:false};
+  }
+  const last=store._last||{};
+  return {...SIGN_DEFAULT,...last,enabled:false};
+}
+function saveSignState(patch,persist=true){
+  const k=signKey();if(!k)return;
+  const store=readSignStore();
+  const next={...getSignState(),...patch};
+  store[k]=next;
+  store._last={x:next.x,y:next.y,scale:next.scale,rotate:next.rotate,opacity:next.opacity};
+  if(persist)writeSignStore();
+  return next;
+}
+
+const btnSignToggle=document.createElement('button');
+btnSignToggle.id='btnCardSignToggle';
+btnSignToggle.type='button';
+btnSignToggle.hidden=true;
+btnSignToggle.textContent='✍️ 贴上签名';
+
+const signControls=document.createElement('div');
+signControls.id='cardSignControls';
+signControls.className='card-sign-controls';
+signControls.hidden=true;
+signControls.innerHTML='<label>大小 <input id="cardSignScale" type="range" min="0.08" max="0.55" step="0.01" value="0.22"></label><label>角度 <input id="cardSignRotate" type="range" min="-45" max="45" step="1" value="0"></label><label>透明 <input id="cardSignOpacity" type="range" min="0.3" max="1" step="0.05" value="0.95"></label><button id="btnCardSignReset" type="button">重置</button>';
+mediaTools.append(btnSignToggle,signControls);
+
+const signScaleInput=signControls.querySelector('#cardSignScale');
+const signRotateInput=signControls.querySelector('#cardSignRotate');
+const signOpacityInput=signControls.querySelector('#cardSignOpacity');
+const btnSignReset=signControls.querySelector('#btnCardSignReset');
+
+const signLayer=document.createElement('div');
+signLayer.className='card-sign-layer';
+signLayer.hidden=true;
+const signItem=document.createElement('div');
+signItem.className='card-sign-item';
+const signImg=document.createElement('img');
+signImg.className='card-sign-img';
+signImg.draggable=false;
+signImg.alt='偶像亲笔签名';
+signItem.append(signImg);
+signLayer.append(signItem);
+
+function applySignStyle(st){
+  signItem.style.left=`${(st.x*100).toFixed(2)}%`;
+  signItem.style.top=`${(st.y*100).toFixed(2)}%`;
+  signItem.style.width=`${(st.scale*100).toFixed(2)}%`;
+  signItem.style.opacity=String(st.opacity);
+  signItem.style.transform=`translate(-50%, -50%) rotate(${st.rotate}deg)`;
+  if(signScaleInput)signScaleInput.value=String(st.scale);
+  if(signRotateInput)signRotateInput.value=String(st.rotate);
+  if(signOpacityInput)signOpacityInput.value=String(st.opacity);
+}
+function mountSignLayerToTarget(){
+  if(activeMediaType==='image'){
+    const host=$('#cardImageViewport .card-image-render')||$('#cardImageViewport');
+    if(host&&signLayer.parentElement!==host)host.append(signLayer);
+  }else if(activeMediaType==='movie'||activeMediaType==='pm_movie'){
+    const host=$('#cardMediaPane .card-video-render');
+    if(host&&signLayer.parentElement!==host)host.append(signLayer);
+  }
+}
+function syncSignatureOverlayForCurrentMedia(){
+  const supportsSign=Boolean(currentSignPath)&&(activeMediaType==='image'||activeMediaType==='movie'||activeMediaType==='pm_movie');
+  btnSignToggle.hidden=!supportsSign;
+  if(!supportsSign){
+    signLayer.hidden=true;
+    signControls.hidden=true;
+    btnSignToggle.classList.remove('is-active');
+    return;
+  }
+  const st=getSignState();
+  const enabled=Boolean(st.enabled);
+  btnSignToggle.classList.toggle('is-active',enabled);
+  btnSignToggle.textContent=enabled?'✍️ 已贴签名':'✍️ 贴上签名';
+  signControls.hidden=!enabled;
+  signLayer.hidden=!enabled;
+  if(enabled){
+    const targetSrc='/asset-original/'+currentSignPath;
+    if(signImg.getAttribute('src')!==targetSrc)signImg.src=targetSrc;
+    mountSignLayerToTarget();
+    applySignStyle(st);
+  }
+}
+function toggleCardSignature(forceState){
+  if(!currentSignPath)return;
+  if(activeMediaType!=='image'&&activeMediaType!=='movie'&&activeMediaType!=='pm_movie')return;
+  const cur=getSignState();
+  const nextEnabled=typeof forceState==='boolean'?forceState:!cur.enabled;
+  const store=readSignStore();
+  const k=signKey();
+  if(nextEnabled&&!store[k]&&current&&(activeMediaType==='movie'||activeMediaType==='pm_movie')){
+    const imgKey=Object.keys(store).find(x=>x.startsWith(`${current.id}:image:`)&&store[x]?.enabled);
+    if(imgKey){
+      const {x,y,scale,rotate,opacity}=store[imgKey];
+      saveSignState({enabled:true,x,y,scale,rotate,opacity},true);
+      syncSignatureOverlayForCurrentMedia();
+      return;
+    }
+  }
+  saveSignState({enabled:nextEnabled},true);
+  syncSignatureOverlayForCurrentMedia();
+}
+btnSignToggle.onclick=()=>toggleCardSignature();
+signScaleInput.oninput=()=>{const st=saveSignState({scale:Number(signScaleInput.value)},false);applySignStyle(st);};
+signScaleInput.onchange=()=>writeSignStore();
+signRotateInput.oninput=()=>{const st=saveSignState({rotate:Number(signRotateInput.value)},false);applySignStyle(st);};
+signRotateInput.onchange=()=>writeSignStore();
+signOpacityInput.oninput=()=>{const st=saveSignState({opacity:Number(signOpacityInput.value)},false);applySignStyle(st);};
+signOpacityInput.onchange=()=>writeSignStore();
+btnSignReset.onclick=()=>{const st=saveSignState({...SIGN_DEFAULT,enabled:true},true);applySignStyle(st);};
+
+let signDrag=null;
+signItem.addEventListener('pointerdown',e=>{
+  if(e.button!==0)return;
+  e.preventDefault();e.stopPropagation();
+  const rect=signLayer.getBoundingClientRect();
+  if(!rect.width||!rect.height)return;
+  const st=getSignState();
+  signDrag={id:e.pointerId,sx:e.clientX,sy:e.clientY,ox:st.x,oy:st.y,w:rect.width,h:rect.height};
+  signItem.classList.add('is-dragging');
+  try{signItem.setPointerCapture(e.pointerId);}catch{}
+});
+signItem.addEventListener('pointermove',e=>{
+  if(!signDrag||e.pointerId!==signDrag.id)return;
+  const nx=Math.max(0.04,Math.min(0.96,signDrag.ox+(e.clientX-signDrag.sx)/signDrag.w));
+  const ny=Math.max(0.04,Math.min(0.96,signDrag.oy+(e.clientY-signDrag.sy)/signDrag.h));
+  const st=saveSignState({x:nx,y:ny},false);
+  applySignStyle(st);
+});
+const endSignDrag=e=>{
+  if(!signDrag||e.pointerId!==signDrag.id)return;
+  signDrag=null;
+  signItem.classList.remove('is-dragging');
+  writeSignStore();
+};
+signItem.addEventListener('pointerup',endSignDrag);
+signItem.addEventListener('pointercancel',endSignDrag);
+signItem.addEventListener('dblclick',e=>e.stopPropagation());
+signItem.addEventListener('wheel',e=>{
+  if(e.ctrlKey)return;
+  e.preventDefault();e.stopPropagation();
+  const cur=getSignState();
+  const nextScale=Math.max(0.08,Math.min(0.55,Number((cur.scale+(e.deltaY<0?0.02:-0.02)).toFixed(2))));
+  const st=saveSignState({scale:nextScale},true);
+  applySignStyle(st);
+},{passive:false});
+
+window.addEventListener('card-image-render-ready',()=>{if(activeMediaType==='image')syncSignatureOverlayForCurrentMedia();});
+window.addEventListener('card-video-render-ready',()=>{if(activeMediaType==='movie'||activeMediaType==='pm_movie')syncSignatureOverlayForCurrentMedia();});
+
+window.cardSignatureOverlay={
+  isActive:()=>Boolean(currentSignPath&&getSignState().enabled&&signImg.complete&&signImg.naturalWidth>0),
+  getConfig:()=>currentSignPath&&getSignState().enabled?{path:currentSignPath,...getSignState()}:null,
+  drawOnCanvas(ctx,w,h){
+    if(!this.isActive()||!w||!h)return;
+    const st=getSignState();
+    const drawW=st.scale*w;
+    const drawH=drawW*(signImg.naturalHeight/signImg.naturalWidth);
+    ctx.save();
+    ctx.globalAlpha=st.opacity;
+    ctx.translate(st.x*w,st.y*h);
+    ctx.rotate((st.rotate*Math.PI)/180);
+    ctx.drawImage(signImg,-drawW/2,-drawH/2,drawW,drawH);
+    ctx.restore();
+  }
+};
+
+async function exportMovieInBrowser(payload,onProgress){
+  if(typeof MediaRecorder==='undefined')throw new Error('当前环境不支持浏览器端录制合成');
+  const vid=document.createElement('video');
+  vid.crossOrigin='anonymous';
+  vid.preload='auto';
+  vid.playsInline=true;
+  vid.muted=!payload.useMovieAudio;
+  vid.src='/asset-original/'+payload.moviePath;
+  await new Promise((res,rej)=>{
+    vid.onloadeddata=()=>res();
+    vid.onerror=()=>rej(new Error('视频加载失败'));
+  });
+  const w=vid.videoWidth||1136,h=vid.videoHeight||640,dur=Number.isFinite(vid.duration)&&vid.duration>0?vid.duration:12;
+  const canvas=document.createElement('canvas');
+  canvas.width=w;canvas.height=h;
+  const ctx=canvas.getContext('2d');
+  const vStream=canvas.captureStream(30);
+  const ac=new (window.AudioContext||window.webkitAudioContext)();
+  const dest=ac.createMediaStreamDestination();
+  if(payload.useMovieAudio){
+    try{const srcNode=ac.createMediaElementSource(vid);srcNode.connect(dest);}catch{}
+  }
+  const loadAudioBuf=async(p)=>{
+    if(!p)return null;
+    try{
+      const r=await fetch('/asset-original/'+p);
+      if(!r.ok)return null;
+      return await ac.decodeAudioData(await r.arrayBuffer());
+    }catch{return null;}
+  };
+  const [vBuf,bBuf]=await Promise.all([loadAudioBuf(payload.voicePath),loadAudioBuf(payload.bgmPath)]);
+  const mime=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(m=>MediaRecorder.isTypeSupported(m))||'video/webm';
+  const combinedStream=new MediaStream([...vStream.getVideoTracks(),...dest.stream.getAudioTracks()]);
+  const chunks=[];
+  const rec=new MediaRecorder(combinedStream,{mimeType:mime,videoBitsPerSecond:6000000});
+  rec.ondataavailable=e=>{if(e.data?.size)chunks.push(e.data);};
+  const stopped=new Promise(res=>{rec.onstop=()=>res();});
+  let vSrc=null,bSrc=null;
+  if(vBuf){
+    vSrc=ac.createBufferSource();vSrc.buffer=vBuf;
+    const g=ac.createGain();g.gain.value=payload.voiceVolume??0.9;
+    vSrc.connect(g);g.connect(dest);
+  }
+  if(bBuf){
+    bSrc=ac.createBufferSource();bSrc.buffer=bBuf;bSrc.loop=true;
+    const g=ac.createGain();g.gain.value=payload.bgmVolume??0.32;
+    bSrc.connect(g);g.connect(dest);
+  }
+  vid.loop=false;
+  vid.currentTime=0;
+  rec.start(200);
+  await ac.resume().catch(()=>{});
+  vSrc?.start(0);bSrc?.start(0);
+  await vid.play();
+  await new Promise(resolve=>{
+    let raf=0;
+    const draw=()=>{
+      ctx.drawImage(vid,0,0,w,h);
+      if(payload.signature&&window.cardSignatureOverlay?.isActive?.()){
+        window.cardSignatureOverlay.drawOnCanvas(ctx,w,h);
+      }
+      if(typeof onProgress==='function')onProgress(Math.min(99,Math.round(((vid.currentTime||0)/dur)*100)));
+      if(vid.ended||vid.paused){cancelAnimationFrame(raf);resolve();return;}
+      raf=requestAnimationFrame(draw);
+    };
+    vid.onended=()=>{cancelAnimationFrame(raf);resolve();};
+    raf=requestAnimationFrame(draw);
+  });
+  try{vSrc?.stop();bSrc?.stop();}catch{}
+  rec.stop();
+  await stopped;
+  try{ac.close();}catch{}
+  const ext=mime.includes('mp4')?'mp4':'webm';
+  return {blob:new Blob(chunks,{type:mime}),ext};
+}
+
+btnExportMovie.onclick=async()=>{
+  const info=currentMovieExportInfo;
+  if(!info?.moviePath)return;
+  const origText=btnExportMovie.textContent;
+  btnExportMovie.disabled=true;
+  btnExportMovie.textContent='🎬 正在合成视频…';
+  $('#cardMediaStatus').textContent='正在合成视频、声音与签名，请稍候…';
+  const sigCfg=window.cardSignatureOverlay?.getConfig?.()||null;
+  const baseName=`${current?.name||current?.id||'card'}-${activeMediaKind||'movie'}${sigCfg?'-signed':''}`.replace(/[\\/:*?"<>|]/g,'_');
+  const payload={
+    moviePath:info.moviePath,
+    voicePath:cardVoiceEnabled?info.voicePath:'',
+    bgmPath:cardBgmEnabled?info.bgmPath:'',
+    useMovieAudio:Boolean(info.useMovieAudio&&cardVoiceEnabled),
+    voiceVolume:0.9,
+    bgmVolume:0.32,
+    filename:baseName+'.mp4',
+    signature:sigCfg
+  };
+  try{
+    const res=await fetch('/api/card-export-movie',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(payload)
+    });
+    if(res.ok){
+      const blob=await res.blob();
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');
+      a.href=url;a.download=baseName+'.mp4';
+      document.body.append(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),4000);
+      $('#cardMediaStatus').textContent=`✓ 已导出合成视频：${baseName}.mp4`;
+      return;
+    }
+    const errJson=await res.json().catch(()=>({}));
+    if(res.status===501||errJson.code==='NO_FFMPEG'){
+      const out=await exportMovieInBrowser(payload,pct=>{
+        btnExportMovie.textContent=`🎬 浏览器合成 ${pct}%…`;
+      });
+      const url=URL.createObjectURL(out.blob);
+      const a=document.createElement('a');
+      a.href=url;a.download=`${baseName}.${out.ext}`;
+      document.body.append(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),4000);
+      $('#cardMediaStatus').textContent=`✓ 已导出合成视频：${baseName}.${out.ext}`;
+      return;
+    }
+    throw new Error(errJson.error||`HTTP ${res.status}`);
+  }catch(err){
+    $('#cardMediaStatus').textContent='✕ 导出合成视频失败：'+(err?.message||String(err));
+  }finally{
+    btnExportMovie.disabled=false;
+    btnExportMovie.textContent=origText;
+  }
+};
 $('#closeCard').onclick=closeCard;$('#cardDetail').oncancel=e=>{e.preventDefault();closeCard()};$('#cardDetail').onclose=()=>{clearCardMovie();clearPictureMotionSpine();window.cardUpscale?.clear();notifyCardModalState(false);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})};$('#cardSearch').oninput=filter;$('#typeFilter').onchange=filter;$('#mediaFilter').onchange=filter;$('#rarityFilter').onchange=filter;$('#sortField').onchange=filter;$('#sortDirection').onchange=filter;$('#prevCards').onclick=()=>{page--;render()};$('#nextCards').onclick=()=>{page++;render()};$('#cardPageInput').onchange=jump;$('#cardPageInput').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();jump()}};
 $('#allCards').onclick=clearSelection;
 $('#btnOpenComicsGallery')?.addEventListener('click', () => {

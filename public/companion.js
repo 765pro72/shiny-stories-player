@@ -1354,15 +1354,15 @@
     if (!hit) return false;
     try {
       currentChibiAnim = hit;
-      // 交互动作或音乐舞步用 1.0 原速，常规待机/坐姿用 0.55 舒缓节奏，彻底告别高频多动症晃动
-      chibiSpine.state.timeScale = speed !== null ? speed : (chibiMusicPlaying || !loop ? 1.0 : 0.55);
+      // 恢复 1.0 原速（移除 0.55x 降速及与 entry.timeScale 的二次叠乘）
+      chibiSpine.state.timeScale = speed !== null ? speed : 1.0;
       chibiSpine.state.setAnimation(0, hit, loop);
       if (chibiStool) chibiStool.visible = false; // 按用户要求去掉未对齐椅子，直接虚空坐
       if (returnToIdle && !loop) {
         const idleName = pickIdleAnimName();
         if (idleName) {
           const entry = chibiSpine.state.addAnimation(0, idleName, true, 0);
-          if (entry) entry.timeScale = chibiMusicPlaying ? 1.0 : 0.55;
+          if (entry) entry.timeScale = 1.0;
         }
       }
       return true;
@@ -1424,7 +1424,7 @@
 
       const idleName = pickIdleAnimName();
       currentChibiAnim = idleName;
-      spine.state.timeScale = chibiMusicPlaying ? 1.0 : 0.55;
+      spine.state.timeScale = 1.0;
       if (idleName) spine.state.setAnimation(0, idleName, true);
       try { spine.update(0.016); } catch {}
 
@@ -1686,7 +1686,7 @@
       if (pick) {
         lastPoseSwitchAt = now;
         const keepLoop = (pick === 'wait' || pick === 'sales_tea' || pick.endsWith('_wait'));
-        playChibiAnim([pick], keepLoop, !keepLoop, 0.55);
+        playChibiAnim([pick], keepLoop, !keepLoop, 1.0);
       }
     }
   }, 6000);
