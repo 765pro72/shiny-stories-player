@@ -83,7 +83,6 @@
   const elTip = $('#shellTip');
   const elBtnSpotlight = $('#btnSpotlight');
   const elBtnTheme = $('#btnTheme');
-  const elBtnFullscreen = $('#btnFullscreen');
   const elBtnContinue = $('#btnContinue');
 
   // Dynamic Island elements
@@ -1766,15 +1765,6 @@
 
     elBtnSpotlight.addEventListener('click', openSpotlight);
 
-    const isPureAndroid = document.documentElement.dataset.android === '1'
-      && document.documentElement.dataset.joytrans !== '1'
-      && !window.desktop?.setFullScreen;
-    if (elBtnFullscreen) {
-      elBtnFullscreen.hidden = isPureAndroid;
-      elBtnFullscreen.addEventListener('click', () => {
-        toggleTrueFullscreen().catch(() => {});
-      });
-    }
     window.desktop?.isFullScreen?.().then(syncFullscreenUI).catch(() => {});
     window.desktop?.onFullScreenChange?.(syncFullscreenUI);
     document.addEventListener('fullscreenchange', () => {
@@ -1796,11 +1786,6 @@
   function syncFullscreenUI(flag) {
     isTrueFullscreen = !!flag;
     document.documentElement.dataset.fullscreen = isTrueFullscreen ? '1' : '0';
-    if (elBtnFullscreen) {
-      elBtnFullscreen.classList.toggle('is-active', isTrueFullscreen);
-      elBtnFullscreen.setAttribute('aria-pressed', String(isTrueFullscreen));
-      elBtnFullscreen.dataset.tip = isTrueFullscreen ? '退出真全屏  F11 / Alt+Enter' : '真全屏  F11 / Alt+Enter';
-    }
     requestAnimationFrame(() => {
       measureActivePill(true);
       updateIslandPlacement();
