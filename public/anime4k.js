@@ -129,6 +129,7 @@
     const initialOpacity = source.style.opacity;
     let passes = [], destroyed = false, generation = 0, backgroundSprite = null, pipelineReady = false;
     let frames = 0, previousFrame = 0, firstFrame = 0, averageInterval = 0, samples = 0;
+    let sourceW = 0, sourceH = 0;
 
     let sourceAt=0,sourceInterval=0,lastNoticeAt=0,cpuSubmitMs=0;
     const state = { active: false, error: '', output, frames: 0, effectiveMode: 'off', adapted: false, configure: () => configure(), destroy };
@@ -179,6 +180,7 @@
     }
     function reset() {
       pipelineReady = false;state.output=output;state.exportImage=null;state.isReady=null;
+      sourceW = sourceH = 0;
       state.active = false; state.effectiveMode = 'off';
       source.style.opacity = initialOpacity;
       output.style.display = 'none';
@@ -253,6 +255,11 @@
         // Must run in PIXI's postrender callback, before the browser discards the
         // WebGL drawing buffer. A separate RAF can upload a blank frame.
         const submitAt=performance.now();
+        if (source.width !== sourceW || source.height !== sourceH) {
+          sourceW = source.width; sourceH = source.height;
+          for (const pass of passes) pass.upscaler.adjustCanvasSize?.();
+          syncOutputSize();
+        }
         for (const pass of passes) {
           if(pass.upscaler.upscale({dropIfBusy:!!app.ticker?.started})===false)return;
           if (frames === 0 && (pass.gl.isContextLost() || pass.gl.getError() !== pass.gl.NO_ERROR)) throw Error('显卡无法处理此超分模式');

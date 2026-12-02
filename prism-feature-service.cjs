@@ -136,12 +136,69 @@ function createPrismFeatureService({ base, dataRoot }) {
           if (!match) continue;
         }
 
+        let branchInfo = null;
+        if (doc.rows.some(r => r.id === 'select')) {
+          try {
+            const srcPath = path.join(base || '.', 'cache', 'json', doc.key);
+            if (fs.existsSync(srcPath)) {
+              const src = JSON.parse(fs.readFileSync(srcPath, 'utf8'));
+              if (Array.isArray(src)) {
+                const norm = s => String(s || '').replace(/\r/g, '').trim();
+                const trPool = filteredRows.slice();
+                const takeTr = (txt, id) => {
+                  const nt = norm(txt);
+                  const idx = trPool.findIndex(r => (id && r.id === id) || norm(r.text) === nt);
+                  if (idx >= 0) return trPool.splice(idx, 1)[0];
+                  return { id: id || '', name: '', text: nt, trans: '', voice: '' };
+                };
+                const selectNodes = src.filter(s => s && s.select);
+                if (selectNodes.length) {
+                  const firstSelIdx = src.findIndex(s => s && s.select);
+                  const opening = [];
+                  for (let i = 0; i < firstSelIdx; i++) {
+                    if (src[i]?.text) opening.push(takeTr(src[i].text, src[i].id));
+                  }
+                  const labelIndex = new Map();
+                  src.forEach((s, i) => { if (s?.label) labelIndex.set(String(s.label), i); });
+                  const branches = selectNodes.map(sn => {
+                    const selTr = doc.rows.find(r => r.id === 'select' && norm(r.text) === norm(sn.select));
+                    const lines = [];
+                    const startIdx = sn.nextLabel ? labelIndex.get(String(sn.nextLabel)) : undefined;
+                    if (Number.isInteger(startIdx)) {
+                      for (let i = startIdx; i < src.length; i++) {
+                        const cur = src[i];
+                        if (i > startIdx && cur?.label) break;
+                        if (cur?.text) lines.push(takeTr(cur.text, cur.id));
+                        if (cur?.nextLabel === 'end') break;
+                      }
+                    }
+                    return {
+                      text: norm(sn.select),
+                      trans: selTr?.trans || '',
+                      lines
+                    };
+                  });
+                  const endIdx = labelIndex.get('end');
+                  const ending = [];
+                  if (Number.isInteger(endIdx)) {
+                    for (let i = endIdx; i < src.length; i++) {
+                      if (src[i]?.text) ending.push(takeTr(src[i].text, src[i].id));
+                    }
+                  }
+                  branchInfo = { hasBranches: true, opening, branches, ending };
+                }
+              }
+            }
+          } catch {}
+        }
+
         episodes.push({
           key: doc.key,
           idol: doc.idol,
           kind: kindLabel,
           title: doc.title,
-          lines: filteredRows.slice(0, 24)
+          lines: filteredRows.slice(0, 24),
+          ...(branchInfo || {})
         });
         if (episodes.length >= 80) break;
       }
@@ -331,7 +388,7 @@ function createPrismFeatureService({ base, dataRoot }) {
     { id: '2', name: '风野灯织', unit: 'illumination STARS', color: '#38bdf8', aliases: ['風野灯織', '灯织', '灯織', 'ひおり'] },
     { id: '3', name: '八宫巡', unit: 'illumination STARS', color: '#facc15', aliases: ['八宮めぐる', '巡', 'めぐる'] },
     { id: '4', name: '月冈恋钟', unit: "L'Antica", color: '#c084fc', aliases: ['月岡恋鐘', '恋钟', '恋鐘', 'こがね'] },
-    { id: '5', name: '田中摩美美', unit: "L'Antica", color: '#a855f7', aliases: ['摩美美', 'まみみ'] },
+    { id: '5', name: '田中摩美美', unit: "L'Antica", color: '#a855f7', aliases: ['田中摩美々', '摩美々', '摩美美', 'まみみ'] },
     { id: '6', name: '白濑咲耶', unit: "L'Antica", color: '#3b82f6', aliases: ['白瀬咲耶', '咲耶', 'さくや'] },
     { id: '7', name: '三峰结华', unit: "L'Antica", color: '#60a5fa', aliases: ['三峰結華', '结华', '結華', 'ゆいか'] },
     { id: '8', name: '幽谷雾子', unit: "L'Antica", color: '#94a3b8', aliases: ['幽谷霧子', '雾子', '霧子', 'きりこ'] },

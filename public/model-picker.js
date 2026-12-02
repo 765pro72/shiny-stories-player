@@ -347,7 +347,8 @@
       button.onclick = () => chooseOwner(person);
       $('#idolIndex').append(button);
     }
-    const id = params.get('idol') || prefs.members?.[slot]?.idol || prefs.idol || '1';
-    chooseOwner(catalog.find(p => p.id === id) || catalog[0]);
+    const req = params.get('idol') || prefs.members?.[slot]?.idol || prefs.idol || '1';
+    const matched = catalog.find(p => String(p.id) === String(req) || p.name === req) || catalog[0];
+    chooseOwner(matched);
   }).catch(error => $('#modelCount').textContent = error.message);
 })();

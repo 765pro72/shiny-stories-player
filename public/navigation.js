@@ -123,44 +123,41 @@
     }
   };
 
-  // Zero-latency shared dataset cache across multi-page navigation
-  const DATA_CACHE_NAME = 'shiny-dataset-v6';
+  // Zero-latency shared dataset cache across multi-page navigation (never persisted across updates)
   try {
     if ('caches' in window) {
       caches.keys().then(keys => {
         for (const k of keys) {
-          if (k.startsWith('shiny-dataset-') && k !== DATA_CACHE_NAME) caches.delete(k);
+          if (k.startsWith('shiny-dataset-')) caches.delete(k);
         }
       }).catch(() => {});
     }
   } catch {}
   const memCache = (window.top && window.top !== window) ? (window.top.__shinyDataMem = window.top.__shinyDataMem || new Map()) : (window.__shinyDataMem = window.__shinyDataMem || new Map());
-  
-  window.fetchDataset = async function(url) {
-    if (memCache.has(url)) return memCache.get(url);
+
+  window.clearDatasetCache = function() {
+    try { memCache.clear(); } catch {}
     try {
       if ('caches' in window) {
-        const cache = await caches.open(DATA_CACHE_NAME);
-        const match = await cache.match(url);
-        if (match) {
-          const data = await match.json();
-          memCache.set(url, data);
-          return data;
-        }
-        const resp = await fetch(url);
-        if (resp.ok) {
-          cache.put(url, resp.clone()).catch(() => {});
-          const data = await resp.json();
-          memCache.set(url, data);
-          return data;
-        }
+        caches.keys().then(keys => {
+          for (const k of keys) {
+            if (k.startsWith('shiny-dataset-')) caches.delete(k);
+          }
+        }).catch(() => {});
       }
     } catch {}
-    const r = await fetch(url);
+  };
+
+  window.fetchDataset = async function(url) {
+    if (memCache.has(url)) return memCache.get(url);
+    const r = await fetch(url, { cache: 'no-store' });
+    if (!r.ok) throw Error(url + ' HTTP ' + r.status);
     const data = await r.json();
     memCache.set(url, data);
     return data;
   };
+
+  window.addEventListener('content-updated', () => window.clearDatasetCache());
 
   // Instant Speculative Prefetch for landing pages (both mobile touch & desktop)
   const prefetched = new Set();

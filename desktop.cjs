@@ -90,7 +90,7 @@ ipcMain.handle('open-download-folder',async e=>{if(e.sender!==w.webContents)retu
 ipcMain.handle('open-assistant-folder',async(e,id)=>{if(e.sender!==w.webContents)return;const folder=assistant?.folder(id);if(folder)await shell.openPath(folder)});
 ipcMain.on('read-mode',e=>{e.returnValue=mode});
 ipcMain.on('write-state',(e,v)=>{const okSender=e.sender===w?.webContents||(companionWin&&!companionWin.isDestroyed()&&e.sender===companionWin.webContents);if(!okSender||!v||typeof v!=='object')return;let state={};try{state=JSON.parse(fs.readFileSync(stateFile));}catch{}const fixedKeys=new Set(['favorites','recent','overrides','home','homeMusic','updateNotice','anime4k','qualityPipeline','archiveBanner','moduleBanners','translationImportHistory','storySubtitleLanguage','interfaceFont','story-ai-connections','story-ai-draft','story-voice-settings','story-voice-profiles','story-material-moods','story-material-notes','idol-assistant-settings','idol-assistant-chat','producer_birthday','producer_bday_greeted_date']);for(const[k,val]of Object.entries(v)){if(!fixedKeys.has(k)&&!k.startsWith('shiny.'))continue;if(val===null){delete state[k];}else if(typeof val==='string'&&val.length<524288){state[k]=val;}}fs.writeFileSync(stateFile+'.tmp',JSON.stringify(state));fs.renameSync(stateFile+'.tmp',stateFile);});
-updates=new BackgroundUpdates(downloadDir,{fetch:(...args)=>net.fetch(...args),onState:state=>{if(w&&!w.isDestroyed())w.webContents.send('update-state',state)},onActivate:r=>{let bundledCount=0;try{bundledCount=JSON.parse(fs.readFileSync(path.join(__dirname,'data','summary.json'),'utf8')).translationFiles||0;}catch{}const newCount=r.summary?.translationFiles||0;if(newCount<bundledCount){console.log('跳过更新降级:',newCount,'< 内置:',bundledCount);return;}data=r.data;try{let state={};try{state=JSON.parse(fs.readFileSync(stateFile,'utf8'))}catch{}state.updateNotice=JSON.stringify({at:new Date().toISOString(),summary:r.summary});fs.writeFileSync(stateFile+'.tmp',JSON.stringify(state));fs.renameSync(stateFile+'.tmp',stateFile)}catch{}}});
+updates=new BackgroundUpdates(downloadDir,{fetch:(...args)=>net.fetch(...args),onState:state=>{if(w&&!w.isDestroyed())w.webContents.send('update-state',state)},onActivate:r=>{let bundledCount=0;try{bundledCount=JSON.parse(fs.readFileSync(path.join(__dirname,'data','summary.json'),'utf8')).translationFiles||0;}catch{}const newCount=r.summary?.translationFiles||0;if(newCount<bundledCount){console.log('跳过更新降级:',newCount,'< 内置:',bundledCount);return;}data=r.data;try{w?.webContents?.session?.clearCache?.().catch(()=>{});}catch{}try{let state={};try{state=JSON.parse(fs.readFileSync(stateFile,'utf8'))}catch{}state.updateNotice=JSON.stringify({at:new Date().toISOString(),summary:r.summary});fs.writeFileSync(stateFile+'.tmp',JSON.stringify(state));fs.renameSync(stateFile+'.tmp',stateFile)}catch{}}});
 ipcMain.handle('check-updates',async e=>{if(e.sender!==w.webContents)return;return updates.check()});
 ipcMain.handle('update-state',e=>{if(e.sender===w.webContents)return updates.snapshot()});
 ipcMain.handle('update-data',e=>{if(e.sender!==w.webContents)return {ok:false,error:'无效窗口'};if(busy)return {ok:false,error:'离线下载正在进行，请完成后再更新'};return updates.start()});
@@ -114,10 +114,12 @@ ipcMain.handle('get-zoom-factor',()=>w&&!w.isDestroyed()?w.webContents.getZoomFa
 ipcMain.handle('toggle-companion',async()=>{
  if(companionWin&&!companionWin.isDestroyed()){stopCompanionInputHook();companionWin.close();companionWin=null;return{open:false};}
  const wa=screen.getPrimaryDisplay().workArea;
- const cw=280,ch=280;
+ let cmpScale=1;
+ try{const st=JSON.parse(fs.readFileSync(stateFile,'utf8'));const cc=typeof st['shiny.companionConfig']==='string'?JSON.parse(st['shiny.companionConfig']):st['shiny.companionConfig'];const sc=Number(cc?.scale);if(Number.isFinite(sc)&&sc>=0.6&&sc<=1.8)cmpScale=sc;}catch{}
+ const cw=Math.round(280*cmpScale),ch=Math.round(280*cmpScale);
  companionSize={width:cw,height:ch};
  companionWin=new BrowserWindow({
-  width:cw,height:ch,minWidth:cw,minHeight:ch,maxWidth:cw,maxHeight:ch,
+  width:cw,height:ch,minWidth:200,minHeight:200,maxWidth:720,maxHeight:820,
   x:Math.max(wa.x+20,wa.x+wa.width-cw-28),
   y:Math.max(wa.y+20,wa.y+wa.height-ch-24),
   transparent:true,frame:false,alwaysOnTop:true,resizable:false,maximizable:false,hasShadow:false,

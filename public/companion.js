@@ -1453,9 +1453,12 @@
       btnMode.title = MODE_TIPS[mode] || '';
       btnMode.classList.toggle('active', !isAvatar);
     }
+    const sc = Number(cfg.scale) || 1;
+    document.documentElement.style.setProperty('--cmp-scale', String(sc));
     if (btnScale) {
-      btnScale.textContent = `🔍 ${Math.round((Number(cfg.scale) || 1) * 100)}%`;
+      btnScale.textContent = `🔍 ${Math.round(sc * 100)}%`;
     }
+    syncWindowSizeForDrawers();
     if (isAvatar) {
       destroyChibiCompanionApp();
     } else {

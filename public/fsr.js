@@ -273,9 +273,29 @@
       gl.bindTexture(gl.TEXTURE_2D, null);
     }
 
+    adjustCanvasSize() {
+      const nw = this.source.videoWidth || this.source.width;
+      const nh = this.source.videoHeight || this.source.height;
+      if (!nw || !nh || (nw === this.w && nh === this.h)) return false;
+      const gl = this.gl;
+      if (!gl || gl.isContextLost()) return false;
+      const outW = nw * this.scale, outH = nh * this.scale;
+      const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+      if (outW > maxTex || outH > maxTex) return false;
+      this.w = nw; this.h = nh; this.outW = outW; this.outH = outH;
+      this.canvas.width = outW; this.canvas.height = outH;
+      gl.bindTexture(gl.TEXTURE_2D, this.srcTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, nw, nh, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindTexture(gl.TEXTURE_2D, this.easuTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, outW, outH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      return true;
+    }
+
     upscale({ dropIfBusy = false } = {}) {
       const gl = this.gl;
       if (gl.isContextLost()) throw Error('FSR 1.0 显卡上下文丢失');
+      this.adjustCanvasSize();
       if (this.fence) {
         const state = gl.clientWaitSync(this.fence, 0, 0);
         if (dropIfBusy && state === gl.TIMEOUT_EXPIRED) {

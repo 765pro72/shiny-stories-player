@@ -199,7 +199,9 @@
    });
   });
   const movie=p._movieLayer.control.bind(p._movieLayer);p._movieLayer.control=(url,options={})=>{const result=movie(url,{...options,onError:message=>{if(disposed)return;status('一段过场影片暂未取得或无法播放，已跳过；其余剧情继续播放。'+message);$('#loading').style.display='none'}});setVolume(volume);return result};
-  const nativePause=p.pause.bind(p),nativeResume=p.resume.bind(p);p.pause=()=>{nativePause();stage._spineMap.forEach(s=>{s.autoUpdate=false})};p.resume=()=>{nativeResume();stage._spineMap.forEach(s=>{s.autoUpdate=true})};
+  const nativePause=p.pause.bind(p),nativeResume=p.resume.bind(p);
+  p.pause=()=>{nativePause();try{sound.pauseSeAndVoice();}catch{}stage._spineMap.forEach(s=>{s.autoUpdate=false})};
+  p.resume=()=>{nativeResume();stage._spineMap.forEach(s=>{s.autoUpdate=true});try{if(p._currentVoiceIsLooping&&!p._scenarioPlayer?._textPlayer?.playing){p._currentVoice?.stop?.();p._currentVoiceIsLooping=false;}else{sound.resumeSeAndVoice();}}catch{}};
   const fatal=p._handleFatalError.bind(p);p._handleFatalError=(message,error,context)=>{fatal(message,error,context);fail(error||message)};
   p.on('end',()=>{
    ended=true;p._schedule.cancelAll();p._detachVoiceEndListener();p._detachCurrentVoiceEndHandler();sound.removeAll();stage.stopLipAnimations();
@@ -309,7 +311,9 @@
   player._currentVoice=null;
   player._currentVoiceIsLooping=false;
   player._currentVoiceKeepActive=false;
-  player._soundController.removeAll();
+  player._soundController.removeSe();
+  player._soundController.removeVoice();
+  player._soundController.removeLogVoice();
   player._characterStage.stopLipAnimations();
   player._selectList?.reset?.();
   player._movieLayer?.reset?.();
@@ -339,7 +343,10 @@
    if(t.charStill!==undefined)lastStill=(t.charStill==='off'||t.charStill==='fade_out')?null:t.charStill;
    if(t.still!==undefined)lastStill=(t.still==='off'||t.still==='fade_out')?null:t.still;
    if(t.stillCtrl==='off'||t.stillCtrl==='fade_out'||/^\d+$/.test(String(t.stillCtrl||'')))lastStill=null;
-   if(t.bgm!==undefined)lastBgm=(t.bgm==='off'||t.bgm==='fade_out')?null:t.bgm;
+   if(t.bgm!==undefined){
+    if(t.bgm==='off'||t.bgm==='fade_out')lastBgm=null;
+    else if(t.bgm!=='pause'&&t.bgm!=='resume')lastBgm=t.bgm;
+   }
    if(t.textFrame&&t.textFrame!=='on')lastTextFrame=(t.textFrame==='off')?null:t.textFrame;
    if(t.speaker!==undefined)lastSpeaker=t.speaker;
    if(t.charLabel){
@@ -378,8 +385,19 @@
    for(const ch of chars.values()){
     player._characterStage.control({...ch,effect:null});
    }
-   if(lastBgm&&!player._soundController?._soundDisabled){
-    player._soundController.control('bgm',lastBgm,0);
+   const targetBgm=tracks[targetIndex]?.bgm;
+   if(targetBgm===undefined){
+    if(lastBgm&&!player._soundController?._soundDisabled){
+     if(player._soundController._currentBgmUrl===lastBgm&&player._soundController._currentBgm){
+      try{player._soundController._currentBgm.paused=false;}catch{}
+     }else{
+      player._soundController.control('bgm',lastBgm,0);
+     }
+    }else if(!lastBgm&&player._soundController?._currentBgm){
+     player._soundController.control('bgm','off',0);
+    }
+   }else if(targetBgm&&targetBgm===player._soundController?._currentBgmUrl&&player._soundController?._currentBgm){
+    try{player._soundController._currentBgm.paused=false;}catch{}
    }
    if(lastTextFrame&&!tracks[targetIndex]?.textFrame){
     player._scenarioPlayer.controlFrame(lastTextFrame);

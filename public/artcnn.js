@@ -17,11 +17,28 @@
    this.luma=this.program(header+`uniform sampler2D source;out vec4 color;void main(){vec4 c=texelFetch(source,ivec2(gl_FragCoord.xy),0);color=vec4(dot(c.rgb,vec3(.2126,.7152,.0722)),0,0,1);}`);
    this.finish=this.program(header+`uniform sampler2D source,network;uniform ivec2 uSize;out vec4 color;void main(){ivec2 p=ivec2(gl_FragCoord.xy),q=p/2,sub=p%2;vec4 n=texelFetch(network,q,0);float y=clamp(n[sub.y*2+sub.x],0.,1.);vec4 c=texture(source,gl_FragCoord.xy/(vec2(uSize)*2.));float old=dot(c.rgb,vec3(.2126,.7152,.0722));color=vec4(clamp(c.rgb+vec3(y-old),0.,1.),c.a);}`);
    const programs=[];let n=0;for(const layer of this.kernel.layers){const passes=[];for(const pass of layer.passes){progress('正在编译 ArtCNN · '+(++n)+' / '+this.kernel.layers.reduce((s,l)=>s+l.passes.length,0));await yieldFrame();passes.push({...pass,program:this.program(pass.code)})}programs.push({...layer,passes})}
+   this.compiledPrograms=programs;
+   this.allocateRounds();
+  }
+  allocateRounds(){
+   const g=this.gl,programs=this.compiledPrograms;if(!programs)return;
+   this.frames.forEach(f=>g.deleteFramebuffer(f));this.textures.forEach(t=>g.deleteTexture(t));
+   this.frames=[];this.textures=[];this.rounds=[];
+   this.input=this.texture(this.w,this.h,false);
    for(let round=0;round<(this.scale===4?2:1);round++){const w=this.w*2**round,h=this.h*2**round,dict={LUMA:[this.texture(w,h)]},lumaFB=this.framebuffer(dict.LUMA),passes=[];for(const layer of programs){const targets=Array.from({length:layer.outputs},()=>this.texture(w,h));dict[layer.save]=targets;for(const pass of layer.passes)passes.push({...pass,frame:this.framebuffer(targets.slice(pass.begin,pass.begin+pass.count)),inputs:pass.samplers.map(name=>{const split=name.lastIndexOf('_');return dict[name.slice(0,split)][Number(name.slice(split+1))]})})}const result=round===0&&this.scale===4?this.texture(w*2,h*2,false):null;this.rounds.push({w,h,lumaFB,passes,network:dict.conv2d_6[0],result,frame:result?this.framebuffer([result]):null})}
    g.bindFramebuffer(g.FRAMEBUFFER,null);g.bindTexture(g.TEXTURE_2D,null);
   }
+  adjustCanvasSize(){
+   const nw=this.source.videoWidth||this.source.width,nh=this.source.videoHeight||this.source.height;
+   if(!nw||!nh||(nw===this.w&&nh===this.h))return false;
+   const g=this.gl;if(!g||g.isContextLost())return false;
+   const outW=nw*this.scale,outH=nh*this.scale,maxTex=g.getParameter(g.MAX_TEXTURE_SIZE);
+   if(outW>maxTex||outH>maxTex)return false;
+   this.w=nw;this.h=nh;this.canvas.width=outW;this.canvas.height=outH;
+   this.allocateRounds();return true;
+  }
   draw(p,frame,w,h,inputs,names,sizeValue=[w,h]){const g=this.gl;g.bindFramebuffer(g.FRAMEBUFFER,frame);g.viewport(0,0,w,h);g.useProgram(p);const size=g.getUniformLocation(p,'uSize');if(size)g.uniform2i(size,...sizeValue);inputs.forEach((t,i)=>{g.activeTexture(g.TEXTURE0+i);g.bindTexture(g.TEXTURE_2D,t);g.uniform1i(g.getUniformLocation(p,names[i]),i)});g.drawArrays(g.TRIANGLES,0,3);}
-  upscale({dropIfBusy=false}={}){const g=this.gl;if(g.isContextLost())throw Error('ArtCNN 显卡上下文丢失');if(this.fence){const state=g.clientWaitSync(this.fence,0,0);if(dropIfBusy&&state===g.TIMEOUT_EXPIRED){this.skipped=(this.skipped||0)+1;return false}g.deleteSync(this.fence);this.fence=null}if(this.query&&g.getQueryParameter(this.query,g.QUERY_RESULT_AVAILABLE)){if(!g.getParameter(this.queryExt.GPU_DISJOINT_EXT))this.gpuMs=g.getQueryParameter(this.query,g.QUERY_RESULT)/1e6;g.deleteQuery(this.query);this.query=null}if(!this.query&&this.queryExt){this.query=g.createQuery();g.beginQuery(this.queryExt.TIME_ELAPSED_EXT,this.query);this.queryOpen=true}
+  upscale({dropIfBusy=false}={}){const g=this.gl;if(g.isContextLost())throw Error('ArtCNN 显卡上下文丢失');this.adjustCanvasSize();if(this.fence){const state=g.clientWaitSync(this.fence,0,0);if(dropIfBusy&&state===g.TIMEOUT_EXPIRED){this.skipped=(this.skipped||0)+1;return false}g.deleteSync(this.fence);this.fence=null}if(this.query&&g.getQueryParameter(this.query,g.QUERY_RESULT_AVAILABLE)){if(!g.getParameter(this.queryExt.GPU_DISJOINT_EXT))this.gpuMs=g.getQueryParameter(this.query,g.QUERY_RESULT)/1e6;g.deleteQuery(this.query);this.query=null}if(!this.query&&this.queryExt){this.query=g.createQuery();g.beginQuery(this.queryExt.TIME_ELAPSED_EXT,this.query);this.queryOpen=true}
    g.bindVertexArray(this.vao);g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,this.input);g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL,true);g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);g.texSubImage2D(g.TEXTURE_2D,0,0,0,g.RGBA,g.UNSIGNED_BYTE,this.source);let source=this.input;
    for(const r of this.rounds){this.draw(this.luma,r.lumaFB,r.w,r.h,[source],['source']);for(const p of r.passes)this.draw(p.program,p.frame,r.w,r.h,p.inputs,p.samplers);this.draw(this.finish,r.frame,r.w*2,r.h*2,[source,r.network],['source','network'],[r.w,r.h]);if(r.result)source=r.result}
    if(this.queryOpen){g.endQuery(this.queryExt.TIME_ELAPSED_EXT);this.queryOpen=false}this.fence=g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE,0);g.flush();return true;

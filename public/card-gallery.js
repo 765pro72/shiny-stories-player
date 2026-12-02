@@ -271,23 +271,27 @@ function showMedia(item,type){
       window.ShinyBanners?.registerLoadedMovie?.(card,item.path,item.label);
     };
     const isCostume=item.kind==='costume'||String(item.path||'').includes('/card_costume/');
-    currentMovieIsCostume=isCostume;
     const movieId=String(item.path||'').split('/').pop().replace(/\.mp4$/i,'');
-    if(isCostume){
-      btnBgmToggle.hidden=true;
-      video.muted=!cardVoiceEnabled;
-      video.src=asset(item.path);video.load();
-      return;
-    }
-    const vKind=item.kind==='awake'?'awake':'gasha';
-    const applyGashaAudio=()=>{
+    const vKind=(isCostume||item.kind==='awake')?'awake':'gasha';
+    const applyMovieAudio=()=>{
       if(activeMovie!==movie||!$('#cardDetail').open)return;
-      const voiceEntry=cardVoiceIndex?.get(String(card.id))?.[vKind];
+      const voiceInfo=cardVoiceIndex?.get(String(card.id));
+      const voiceEntry=voiceInfo?.[vKind]||(isCostume?voiceInfo?.gasha:null);
       const audioInfo=cardMovieAudioIndex?.[movieId]||null;
       const sePath=audioInfo?.se||(/^\d{8,}$/.test(movieId)?`sounds/se/event/${movieId}.m4a`:'');
+      const voicePath=voiceEntry?.key||'';
+      const hasBgm=Boolean(audioInfo?.bgm);
+      if(isCostume&&!sePath&&!voicePath&&!hasBgm){
+        currentMovieIsCostume=true;
+        currentMovieHasBgm=false;
+        syncMovieBgmButton();
+        video.muted=!cardVoiceEnabled;
+        video.src=asset(item.path);video.load();
+        return;
+      }
+      currentMovieIsCostume=false;
       if(!cardVoiceAudio)cardVoiceAudio=new Audio();
       cardVoiceAudio.volume=0.9;
-      const voicePath=voiceEntry?.key||'';
       let audioPath=sePath||voicePath;
       const hideSubtitle=()=>{movieSubtitleBar.hidden=true;};
       cardVoiceAudio.onplaying=()=>{
@@ -341,8 +345,8 @@ function showMedia(item,type){
       video.onseeking=()=>{hideSubtitle();syncSe();};
       video.src=asset(item.path);video.load();
     };
-    if(cardMovieAudioIndex&&cardVoiceIndex)applyGashaAudio();
-    else Promise.all([cardMovieAudioReady,cardVoiceReady]).then(applyGashaAudio);
+    if(cardMovieAudioIndex&&cardVoiceIndex)applyMovieAudio();
+    else Promise.all([cardMovieAudioReady,cardVoiceReady]).then(applyMovieAudio);
   }
 }
 async function downloadCurrentMovie(){
@@ -484,6 +488,65 @@ window.addEventListener('message',e=>{
   if(e.origin!==location.origin||e.data?.type!=='shiny-open-card')return;
   openCardById(e.data.cardId,e.data.preferMovie!==false);
 });
-Promise.all(['/data/card-media.json','/guide-groups.json'].map(p=>(window.fetchDataset ? window.fetchDataset(p) : fetch(p).then(r=>{if(!r.ok)throw Error(`${p} HTTP ${r.status}`);return r.json()})))).then(async([rows,unitGroups])=>{cards=rows.map(c=>(c.name?.includes('白いツバサ')?{...c,movies:[],hasMovie:false}:c));groups=unitGroups;if(window.ShinyNewBadges){await window.ShinyNewBadges.ready;window.ShinyNewBadges.reconcile('cards',cards.map(c=>c.id));window.ShinyNewBadges.mountClearButton(document.querySelector('#cardArchive .collection-heading'),'cards',()=>render());}window.ModuleDirectory?.stats('cards',[[cards.length,'条卡片目录'],[cards.filter(c=>!c.metadataPending).reduce((n,c)=>n+(c.images?.length||0),0),'张静态卡面'],[cards.filter(c=>!c.metadataPending).reduce((n,c)=>n+(c.movies?.length||0),0),'段动态演出'],[new Set(cards.flatMap(c=>c.stories.map(s=>s.key))).size,'篇关联剧情']]);for(const o of $('#rarityFilter').options){if(o.value){const n=cards.filter(c=>CardTaxonomy.rarity(c)===o.value).length;o.textContent=o.value+' · '+n;o.disabled=!n}}buildIndex();markUnit('');filter();const qp=new URLSearchParams(location.search);if(qp.get('card'))openCardById(qp.get('card'),qp.get('movie')!=='0');}).catch(e=>$('#cardCount').textContent='相册加载失败：'+e.message);
+let cardLoadRevision = 0;
+let cardGalleryReady = false;
+const groupData = window.fetchDataset
+  ? window.fetchDataset('/guide-groups.json')
+  : fetch('/guide-groups.json').then(response => response.json());
+
+async function loadCardGallery() {
+  const revision = ++cardLoadRevision;
+  try {
+    const [rows, unitGroups] = await Promise.all([
+      fetch('/data/card-media.json', {cache: 'no-store'}).then(response => {
+        if (!response.ok) throw Error('卡片目录 HTTP ' + response.status);
+        return response.json();
+      }),
+      groupData,
+    ]);
+    const badges = window.ShinyNewBadges;
+    if (badges) await badges.ready;
+    if (revision !== cardLoadRevision) return;
+    cards = rows.map(card => card.name?.includes('白いツバサ')
+      ? {...card, movies: [], hasMovie: false}
+      : card);
+    groups = unitGroups;
+    if (badges) {
+      badges.reconcile('cards', cards.map(card => card.id));
+      if (!cardGalleryReady) badges.mountClearButton(document.querySelector('#cardArchive .collection-heading'), 'cards', render);
+    }
+    const verifiedCards = cards.filter(card => !card.metadataPending);
+    window.ModuleDirectory?.stats('cards', [
+      [cards.length, '条卡片目录'],
+      [verifiedCards.reduce((count, card) => count + (card.images?.length || 0), 0), '张静态卡面'],
+      [verifiedCards.reduce((count, card) => count + (card.movies?.length || 0), 0), '段动态演出'],
+      [new Set(cards.flatMap(card => card.stories.map(story => story.key))).size, '篇关联剧情'],
+    ]);
+    for (const option of $('#rarityFilter').options) {
+      if (!option.value) continue;
+      const count = cards.filter(card => CardTaxonomy.rarity(card) === option.value).length;
+      option.textContent = option.value + ' · ' + count;
+      option.disabled = !count;
+    }
+    buildIndex();
+    markUnit(currentUnit);
+    document.querySelectorAll('#unitIndex button').forEach(button => {
+      button.classList.toggle('active', currentIdol
+        ? button.dataset.idol === currentIdol
+        : Boolean(currentUnit && button.classList.contains('unit-heading') && button.closest('.unit').dataset.unit === currentUnit));
+    });
+    filter();
+    if (!cardGalleryReady) {
+      cardGalleryReady = true;
+      const query = new URLSearchParams(location.search);
+      if (query.get('card')) openCardById(query.get('card'), query.get('movie') !== '0');
+    }
+  } catch (error) {
+    if (revision === cardLoadRevision) $('#cardCount').textContent = '相册加载失败：' + error.message;
+  }
+}
+
+window.addEventListener('content-updated', loadCardGallery);
+loadCardGallery();
 
 window.addEventListener('translation-overrides-changed',e=>{overrides=e.detail});

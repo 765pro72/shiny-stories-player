@@ -89,12 +89,14 @@ class ScenarioPlayer extends PIXI.utils.EventEmitter {
     controlFrame(frame) {
         if (!frame) return;
         if (frame === 'on') {
+            if (this._frameBacking) this._frameBacking.visible = true;
             if (this._frameObj)   this._frameObj.visible   = true;
             if (this._speakerObj) this._speakerObj.visible = true;
             if (this._textObj)    this._textObj.visible    = true;
             return;
         }
         if (frame === 'off') {
+            if (this._frameBacking) this._frameBacking.visible = false;
             if (this._frameObj)   this._frameObj.visible   = false;
             if (this._speakerObj) this._speakerObj.visible = false;
             if (this._textObj)    this._textObj.visible    = false;
@@ -300,11 +302,16 @@ class ScenarioPlayer extends PIXI.utils.EventEmitter {
         const sprite = this._frameMap.get(url);
         sprite.position.set(this._framePos.x, this._framePos.y);
 
+        if (!this._frameBacking) {
+            this._frameBacking = new PIXI.Graphics();
+            this._container.addChildAt(this._frameBacking, 0);
+        }
+        this._frameBacking.visible = true;
         if (this._frameObj && this._frameObj !== sprite) {
             this._container.removeChild(this._frameObj);
         }
         if (!this._container.children.includes(sprite)) {
-            this._container.addChildAt(sprite, 0);
+            this._container.addChildAt(sprite, 1);
         }
         sprite.visible = true;
         this._frameObj = sprite;
@@ -368,7 +375,18 @@ class ScenarioPlayer extends PIXI.utils.EventEmitter {
         const lift=Math.max(0,height-92);
         this._textObj.y=this._textPos.y-lift;
         if(this._speakerObj)this._speakerObj.y=this._speakerPos.y-lift;
-        if(this._frameObj){this._frameObj.y=this._framePos.y-lift;this._frameObj.height=this._frameObj.texture.orig.height+lift;}
+        if(this._frameObj){
+            const fy=this._framePos.y-lift, fh=this._frameObj.texture.orig.height+lift;
+            this._frameObj.y=fy;this._frameObj.height=fh;
+            if(this._frameBacking){
+                const fx=this._framePos.x, fw=this._frameObj.texture.orig.width||840;
+                this._frameBacking.clear();
+                this._frameBacking.beginFill(0xffffff, 0.55);
+                this._frameBacking.drawRoundedRect(fx+4, fy+2, Math.min(390, fw*0.46), 42, 10);
+                this._frameBacking.drawRoundedRect(fx+2, fy+38, fw-4, Math.max(80, fh-40), 12);
+                this._frameBacking.endFill();
+            }
+        }
         if(this._speakerObj)window.InterfaceFont?.alignInkTop(this._speakerObj,this._framePos.y-lift+26);
         window.InterfaceFont?.alignInkTop(this._textObj,this._framePos.y-lift+70,text);
     }

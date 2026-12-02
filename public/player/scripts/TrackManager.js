@@ -49,6 +49,17 @@ class TrackManager {
         this._soundManager.stopVoice();
         this._selectManager.reset();
         this._spineManager.restoreFromTracks(this._tracks, path);
+        if (this._tracks[index]?.bgm === undefined) {
+            let lastBgm = null;
+            for (const i of path) {
+                const b = this._tracks[i]?.bgm;
+                if (b !== undefined) {
+                    if (b === 'off' || b === 'fade_out') lastBgm = null;
+                    else if (b !== 'pause' && b !== 'resume') lastBgm = b;
+                }
+            }
+            this._soundManager._playBgm(lastBgm || 'off');
+        }
         this._playedPath = path;
         this._current = index;
         this._nextLabel = null;

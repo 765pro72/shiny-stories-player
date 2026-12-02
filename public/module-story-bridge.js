@@ -47,6 +47,9 @@
     if (/セヴン＃ス|ジ・エピソード|ノー・カラット|線たちの十二月|モノラル・ダイアローグス|THE（CoMETIK）EPISODE|バイ・スパイラル/i.test(hay)) {
       return { key: 'lore', label: '⚡ 主线核心伏笔' };
     }
+    if (/失败|失敗|敗退|败退|落選|落选|挫折|絶望|绝望/i.test(hay)) {
+      return { key: 'angst', label: '🌧️ 现实胃痛·深度' };
+    }
     if (/天塵|薄桃色にこんがらがって|かいぶつのうた|見て見ぬふりをすくって|Wintermute|七草日花|绯田美琴|斑鸠路加|樋口圆香|三峰结华|黛冬优子/i.test(hay) && /g\.?r\.?a\.?d|l\.?p|Landing|s\.?t\.?e\.?p|活动/i.test(hay)) {
       return { key: 'angst', label: '🌧️ 现实胃痛·深度' };
     }
@@ -175,7 +178,6 @@
         btnWard.hidden = !hasIdol;
         if (hasIdol) {
           btnWard.onclick = () => {
-            if (viewer.open) viewer.close();
             navigateShell(`model-picker.html?idol=${encodeURIComponent(s.idol)}`);
           };
         }

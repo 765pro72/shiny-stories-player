@@ -5,7 +5,7 @@
   function fit() {
     if (!app || !model || !bounds) return;
     const host = $('#previewModel'), width = Math.max(100, host.clientWidth), height = Math.max(100, host.clientHeight);
-    if (app.renderer.width !== width || app.renderer.height !== height) app.renderer.resize(width, height);
+    if (Math.round(app.screen.width) !== width || Math.round(app.screen.height) !== height) app.renderer.resize(width, height);
     
     const isFs = !!document.fullscreenElement;
     const zoom = (Number($('#previewZoom')?.value) || 125) / 100;

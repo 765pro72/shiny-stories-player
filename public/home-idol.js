@@ -90,7 +90,19 @@ window.addEventListener('translation-overrides-changed',()=>{if(window.currentSu
  }
  let shellActive=true;
  const syncTickerPower=()=>{try{if(shellActive&&!document.hidden){if(typeof app.render==='function')app.render();if(!app.ticker.started)app.ticker.start();}else{if(app.ticker.started)app.ticker.stop();}}catch{}};
- window.addEventListener('message',e=>{if(e.origin!==location.origin||e.data?.type!=='shiny-shell-visibility')return;shellActive=!!e.data.active;syncTickerPower();if(!shellActive)stop();else scheduleOfficialIdleTalk(false);});
+ window.addEventListener('message',e=>{
+  if(e.origin!==location.origin)return;
+  if(e.data?.type==='shiny-home-refresh-canvas'){
+   try{
+    const host=document.querySelector('.screen');
+    if(host&&app?.renderer){const w=Math.max(100,host.clientWidth),h=Math.max(100,host.clientHeight);app.renderer.resize(w,h);}
+    syncTickerPower();
+   }catch{}
+   return;
+  }
+  if(e.data?.type!=='shiny-shell-visibility')return;
+  shellActive=!!e.data.active;syncTickerPower();if(!shellActive)stop();else scheduleOfficialIdleTalk(false);
+ });
  let idleTalkTimer=0;const scheduleOfficialIdleTalk=(first=false)=>{clearTimeout(idleTalkTimer);idleTalkTimer=setTimeout(()=>{const tcPlaying=Boolean(window.__shinyTitleCallPlaying||window.parent?.__shinyTitleCallPlaying);if(shellActive&&prefs.idle&&!prefs.silent&&localStorage.getItem('shiny.homeSilent')!=='1'&&!document.hidden&&!$('#wardrobeDialog').open&&(!audio||audio.paused)&&!tcPlaying&&!window.homeMulti?.isConversationPlaying?.())(window.homeMulti?.speakBlank||speak)();scheduleOfficialIdleTalk(false)},first?6500:(18000+Math.floor(Math.random()*8000)))};scheduleOfficialIdleTalk(true);document.addEventListener('visibilitychange',()=>{syncTickerPower();if(document.hidden)stop()});window.addEventListener('pagehide',stop);
  // Speculatively start fetching saved Spine model in parallel with 2MB catalog.json!
  if(prefs.outfitPath&&window.getSpineData){const fastUrl=prefs.outfit==='1040210030-plain'?'/home-assets/madoka/data.json':'/asset-original/'+prefs.outfitPath;window.getSpineData(fastUrl).catch(()=>{});}

@@ -63,9 +63,9 @@
       icon: '<svg viewBox="0 0 24 24"><path d="M17.5 3.5a2.8 2.8 0 0 1 4 4L9.2 19.8 4 21l1.2-5.2L17.5 3.5z"/><path d="M14.5 6.5l3 3"/></svg>'
     },
     {
-      page: 'shinsekai.html',
-      label: '新世界',
-      tip: '283 新世界 · 互动剧场、分支画布、长期记忆与扫码伴聊',
+      page: 'mini-stage.html',
+      label: '小人舞台',
+      tip: '283 迷你排练室 & 5人 LIVE 小剧场 · 2D 小人跳舞',
       accent: '#ec4899',
       icon: '<svg viewBox="0 0 24 24"><path d="M12 2l2.6 6.4L21 11l-6.4 2.6L12 20l-2.6-6.4L3 11l6.4-2.6z"/></svg>'
     }
@@ -721,12 +721,14 @@
       });
       iframe.src = target.url;
       elStage.appendChild(iframe);
-    } else if (reload || entry.url !== target.url) {
+    } else if (reload || entry.stale || entry.url !== target.url) {
       // Same module with new query or hash (e.g. guide.html?mode=favorites#archive)
       const prevUrl = new URL(entry.url, location.origin);
       const nextUrl = new URL(target.url, location.origin);
+      const forceReload = reload || !!entry.stale;
+      entry.stale = false;
       entry.url = target.url;
-      if (!reload && prevUrl.pathname === nextUrl.pathname && prevUrl.search === nextUrl.search && nextUrl.hash) {
+      if (!forceReload && prevUrl.pathname === nextUrl.pathname && prevUrl.search === nextUrl.search && nextUrl.hash) {
         try { entry.iframe.contentWindow.location.hash = nextUrl.hash; } catch { entry.iframe.src = target.url; }
       } else {
         entry.iframe.src = target.url;
@@ -820,11 +822,13 @@
         });
       }
 
-      // Android / JoyTrans RAM Guard: keep up to 7 tabs warm so pre-rendered tabs switch instantaneously!
-      if (isLiteShell) {
+      // RAM Guard across Desktop & Mobile: evict oldest idle frames and release their WebGL/V8 memory
+      const maxFrames = isLiteShell ? 4 : 5;
+      if (frames.size > maxFrames) {
         const keep = new Set(['index.html', 'music.html', activePage].filter(Boolean));
         for (const [pg, entry] of [...frames.entries()]) {
-          if (!keep.has(pg) && frames.size > 7) {
+          if (!keep.has(pg) && frames.size > maxFrames) {
+            try { entry.iframe.src = 'about:blank'; } catch {}
             try { entry.iframe.remove(); } catch {}
             frames.delete(pg);
           }
@@ -2120,9 +2124,28 @@
       elHeader.classList.toggle('is-hidden', !!msg.hidden);
     } else if (msg.type === 'shiny-auto-theme') {
       setAutoTheme(!!msg.enabled);
+    } else if (msg.type === 'shiny-bg-music-toggle') {
+      const enabled = !!msg.enabled;
+      try { localStorage.setItem('shiny.bgMusicEnabled', String(enabled)); } catch {}
+      if (!enabled) {
+        closeIslandPopover();
+        if (elDynamicIsland) elDynamicIsland.hidden = true;
+      } else {
+        if (!musicState.song) {
+          try {
+            const saved = JSON.parse(localStorage.getItem('shiny.bgMusicCurrentSong') || 'null');
+            musicState.song = (saved && saved.title) ? saved : { title: 'Spread the Wings!!', titleZh: '283 音乐馆', vocalists: '283 Production', cover: '/app-icon.png', duration: 240 };
+          } catch {}
+        }
+        if (elDynamicIsland) elDynamicIsland.hidden = false;
+        renderIsland();
+      }
     } else if (msg.type === 'shiny-clean-fullscreen') {
       elHeader.classList.toggle('is-hidden', !!msg.active);
       document.body.classList.toggle('is-clean-fullscreen', !!msg.active);
+      const refreshHome = () => {
+        try { frames.get('index.html')?.iframe?.contentWindow?.postMessage({ type: 'shiny-home-refresh-canvas' }, location.origin); } catch {}
+      };
       try {
         if (msg.active && !document.fullscreenElement && document.documentElement.requestFullscreen) {
           document.documentElement.requestFullscreen().catch(() => {});
@@ -2130,6 +2153,8 @@
           document.exitFullscreen().catch(() => {});
         }
       } catch {}
+      requestAnimationFrame(refreshHome);
+      setTimeout(refreshHome, 140);
     }
   });
 
@@ -2225,6 +2250,27 @@
       if (!home?.applyWardrobeOutfit(slot, idol, outfit)) return false;
       navigate('index.html');
       return true;
+    },
+    notifyContentUpdated(summary) {
+      try { window.__shinyDataMem?.clear?.(); } catch {}
+      try { window.clearDatasetCache?.(); } catch {}
+      const reloadable = new Set(['guide.html', 'model-picker.html', 'voice-gallery.html', 'custom-story.html']);
+      for (const [page, entry] of frames.entries()) {
+        const cw = entry?.iframe?.contentWindow;
+        try { cw?.clearDatasetCache?.(); } catch {}
+        if (page === 'index.html' || page === 'card-gallery.html') {
+          try {
+            if (cw) cw.dispatchEvent(new cw.CustomEvent('content-updated', { detail: { ...(summary || {}), __fromShell: true } }));
+          } catch {}
+        } else if (reloadable.has(page)) {
+          if (page === activePage) {
+            entry.stale = false;
+            try { entry.iframe.src = entry.url; } catch {}
+          } else {
+            entry.stale = true;
+          }
+        }
+      }
     },
     stepPage,
     getNeighborLabel: (delta) => getNeighborModule(delta)?.label || '',
@@ -2531,9 +2577,7 @@
         //    gives each tab full bandwidth (zero black screens / zero stalled assets!) AND pre-rasterizes
         //    every tab's GPU layers before the splash lifts, eliminating the first-click stutter completely!
         const isConstrained = document.documentElement.dataset.android === '1' || document.documentElement.dataset.joytrans === '1';
-        const prewarmPages = isConstrained
-          ? ['index.html', 'music.html']
-          : ['index.html', 'music.html', 'guide.html', 'card-gallery.html', 'voice-gallery.html', 'model-picker.html', 'arcade.html', 'custom-story.html'];
+        const prewarmPages = ['index.html', 'music.html'];
         const toWarm = prewarmPages.filter(pg => !frames.has(pg) && pg !== activePage);
 
         for (let i = 0; i < toWarm.length; i++) {
@@ -2563,10 +2607,12 @@
           });
         }
 
-        // Hover-to-prewarm on Desktop; quiet staggered idle pre-render on Mobile/Huawei so tab switches are instant!
+        // Hover-to-prewarm lightweight pages only (skip heavy WebGL pages to prevent multi-GB RAM spikes)
+        const HEAVY_WEBGL_PAGES = new Set(['voice-gallery.html', 'model-picker.html', 'shinsekai.html', 'mini-stage.html', 'card-gallery.html']);
         if (!isConstrained) {
           let hoverWarmTimer = 0;
           for (const [pg, btn] of dockButtons.entries()) {
+            if (HEAVY_WEBGL_PAGES.has(pg)) continue;
             btn.addEventListener('pointerenter', (e) => {
               if (e.pointerType !== 'mouse' || frames.has(pg) || pg === activePage) return;
               clearTimeout(hoverWarmTimer);

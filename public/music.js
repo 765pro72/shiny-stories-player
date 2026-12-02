@@ -3531,6 +3531,11 @@
         const next = !cur;
         localStorage.setItem('shiny.bgMusicEnabled', String(next));
         syncCapsuleButtonUI();
+        try {
+          if (window.parent && window.parent !== window) {
+            window.parent.postMessage({ type: 'shiny-bg-music-toggle', enabled: next }, location.origin);
+          }
+        } catch {}
         if (next) {
           showToast('🎧 跨页面后台播放胶囊已开启！去往事务所、剧情馆等任意页面都可在小胶囊控制播放与看歌词');
           if (currentSong) {

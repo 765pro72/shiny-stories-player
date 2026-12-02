@@ -31,7 +31,8 @@
     { id: '25', name: '绯田美琴', unit: 'SHHis' },
     { id: '26', name: '斑鸠路加', unit: 'CoMETIK' },
     { id: '27', name: '铃木羽那', unit: 'CoMETIK' },
-    { id: '28', name: '郁田春希', unit: 'CoMETIK' }
+    { id: '28', name: '郁田春希', unit: 'CoMETIK' },
+    { id: 'staff', name: '七草叶月', unit: '283 事务员' }
   ];
 
   const BG_MAP = {
@@ -45,6 +46,8 @@
 
   let currentIdolId = localStorage.getItem('shiny.sk.idol') || '24';
   let chibiCatalog = [];
+  let homeCatalog = [];
+  let stageLoadSerial = 0;
   let stageApp = null;
   let stageSpine = null;
   let chatMessages = [];
@@ -72,8 +75,14 @@
   elIdolSel.addEventListener('change', () => {
     currentIdolId = elIdolSel.value;
     localStorage.setItem('shiny.sk.idol', currentIdolId);
-    $('#skSpeakerName').textContent = getIdol().name;
-    loadStageModel();
+    activePlayGraph = null;
+    activePlayNodeId = null;
+    const chOv = $('#skChoicesOverlay');
+    if (chOv) { chOv.hidden = true; chOv.innerHTML = ''; }
+    const idol = getIdol();
+    $('#skSpeakerName').textContent = idol.name;
+    $('#skDialogText').textContent = `已切换至 ${idol.name}。点击下方输入框开始对话，或在「分支剧情画布」中试玩剧本。`;
+    loadStageModel(currentIdolId);
     refreshAffinityBadge();
     loadSessionChat();
   });
@@ -141,23 +150,34 @@
     return stageApp;
   }
 
-  async function loadStageModel() {
+  async function loadStageModel(targetId = currentIdolId) {
     const app = ensureStageApp();
     if (!app || !window.PIXI?.spine?.Spine) return;
     const form = $('#skFormSelect').value;
-    const pad3 = String(currentIdolId).padStart(3, '0');
-    let pathStr = `spine/characters/cb/${pad3}/data.json`;
+    const tid = String(targetId || currentIdolId);
+    const pad3 = tid === 'staff' ? 'staff' : tid.padStart(3, '0');
+    let pathStr = '';
     if (form === 'stand') {
-      pathStr = `spine/characters/costume/${pad3}_01/data.json`;
-    } else if (chibiCatalog.length) {
-      const grp = chibiCatalog.find(g => String(g.id) === String(currentIdolId));
+      const hGrp = homeCatalog.find(m => String(m.id) === tid);
+      const hHit = hGrp?.outfits?.find(o => o.path && !o.isChibi) || hGrp?.outfits?.[0];
+      if (hHit?.path) {
+        pathStr = hHit.path;
+      } else if (tid === 'staff') {
+        pathStr = 'spine/sub_characters/stand/staff/data.json';
+      } else {
+        pathStr = `spine/idols/stand/1${pad3}0010/data.json`;
+      }
+    } else {
+      const grp = chibiCatalog.find(g => String(g.id) === tid);
       const hit = grp?.outfits?.find(o => o.kind === 'cb') || grp?.outfits?.[0];
-      if (hit?.path) pathStr = hit.path;
+      pathStr = hit?.path || `spine/characters/cb/${pad3}/data.json`;
     }
 
+    const loadToken = ++stageLoadSerial;
     const loader = new PIXI.Loader();
-    const key = 'sk_' + Date.now();
+    const key = 'sk_' + Date.now() + '_' + loadToken;
     loader.add(key, '/asset-original/' + pathStr).load((l, res) => {
+      if (loadToken !== stageLoadSerial) return;
       const sd = res[key]?.spineData;
       if (!sd) return;
       if (stageSpine) {
@@ -187,7 +207,7 @@
     });
   }
 
-  $('#skFormSelect').addEventListener('change', loadStageModel);
+  $('#skFormSelect').addEventListener('change', () => loadStageModel());
 
   function triggerStageEmotion(emo) {
     $('#skStageEmotionTag').textContent = emo || 'calm';
@@ -642,12 +662,20 @@
 
   $('#btnNodeExportHtml').onclick = () => exportPlayableVnHtml($('#skStoryTitle').value || '283分支剧本', graphNodes);
 
+  function resolveSpeakerIdol(speaker) {
+    const s = String(speaker || '').trim();
+    if (!s || /制作人|旁白|プロデューサー|^P$/i.test(s)) return null;
+    return IDOLS.find(x => s === x.name || s.includes(x.name) || x.name.endsWith(s)) || null;
+  }
+
   $('#btnNodePlayOnStage').onclick = () => {
     activePlayGraph = graphNodes;
     const playStep = (nodeId) => {
       const n = activePlayGraph.find(x => x.id === nodeId) || activePlayGraph[0];
       if (!n) return;
       activePlayNodeId = n.id;
+      const speakerIdol = resolveSpeakerIdol(n.speaker);
+      if (speakerIdol) loadStageModel(speakerIdol.id);
       $('#skSpeakerName').textContent = n.speaker || getIdol().name;
       $('#skDialogText').textContent = n.text || '';
       if (n.type === 'choice' && n.choices?.length) {
@@ -933,34 +961,34 @@
   $('#btnRelRefresh').onclick = loadRelations;
 
   // ── 5. LAN Mobile QR & Reminders ──
-  // Minimal deterministic QR matrix fallback renderer (high contrast Finder Patterns + data modules)
-  function drawSimpleQrPlaceholder(canvas, text) {
+  function drawRealQr(canvas, text) {
     const ctx = canvas.getContext('2d');
     const size = canvas.width;
+    ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, size, size);
-    const n = 25, cell = Math.floor((size - 16) / n), off = 8;
-    const drawFinder = (gx, gy) => {
+    if (typeof window.qrcode !== 'function') {
       ctx.fillStyle = '#0f172a';
-      ctx.fillRect(off + gx * cell, off + gy * cell, 7 * cell, 7 * cell);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(off + (gx + 1) * cell, off + (gy + 1) * cell, 5 * cell, 5 * cell);
-      ctx.fillStyle = '#0f172a';
-      ctx.fillRect(off + (gx + 2) * cell, off + (gy + 2) * cell, 3 * cell, 3 * cell);
-    };
-    drawFinder(0, 0); drawFinder(n - 7, 0); drawFinder(0, n - 7);
-    let hash = 2166136261;
-    for (let i = 0; i < text.length; i++) {
-      hash ^= text.charCodeAt(i);
-      hash = Math.imul(hash, 16777619);
+      ctx.font = '13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('二维码组件未加载', size / 2, size / 2 - 6);
+      ctx.fillText('请复制下方链接访问', size / 2, size / 2 + 14);
+      return;
     }
+    const qr = window.qrcode(0, 'M');
+    qr.addData(String(text || ''));
+    qr.make();
+    const count = qr.getModuleCount();
+    const quiet = 4;
+    const total = count + quiet * 2;
+    const scale = Math.max(2, Math.floor(size / total));
+    const offset = Math.floor((size - total * scale) / 2);
     ctx.fillStyle = '#0f172a';
-    for (let y = 0; y < n; y++) {
-      for (let x = 0; x < n; x++) {
-        if ((x < 8 && y < 8) || (x >= n - 8 && y < 8) || (x < 8 && y >= n - 8)) continue;
-        hash ^= (x * 31 + y * 17);
-        hash = Math.imul(hash, 16777619);
-        if ((hash >>> 0) % 2 === 0) ctx.fillRect(off + x * cell, off + y * cell, cell, cell);
+    for (let r = 0; r < count; r++) {
+      for (let c = 0; c < count; c++) {
+        if (qr.isDark(r, c)) {
+          ctx.fillRect(offset + (c + quiet) * scale, offset + (r + quiet) * scale, scale, scale);
+        }
       }
     }
   }
@@ -974,7 +1002,7 @@
       box.hidden = false;
       copyBtn.hidden = false;
       $('#skLanUrl').textContent = d.url;
-      drawSimpleQrPlaceholder($('#skQrCanvas'), d.url);
+      drawRealQr($('#skQrCanvas'), d.url);
     } else {
       btn.textContent = '🚀 开启局域网伴聊';
       box.hidden = true;
@@ -1035,10 +1063,14 @@
   };
 
   // Init
-  fetch('/data/chibi-catalog.json')
-    .then(r => (r.ok ? r.json() : []))
-    .then(rows => { chibiCatalog = Array.isArray(rows) ? rows : []; loadStageModel(); })
-    .catch(() => loadStageModel());
+  Promise.all([
+    fetch('/data/chibi-catalog.json').then(r => (r.ok ? r.json() : [])).catch(() => []),
+    fetch('/home-assets/catalog.json').then(r => (r.ok ? r.json() : [])).catch(() => [])
+  ]).then(([cRows, hRows]) => {
+    chibiCatalog = Array.isArray(cRows) ? cRows : [];
+    homeCatalog = Array.isArray(hRows) ? hRows : [];
+    loadStageModel();
+  });
   refreshAffinityBadge();
   loadSessionChat();
   loadSavedStories();

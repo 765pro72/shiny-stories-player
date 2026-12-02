@@ -24,6 +24,7 @@ class SoundManager {
             this._currentBgm.stop();
             this._currentBgm = null;
         }
+        this._currentBgmName = null;
         if (this._currentSe) {
             this._currentSe.stop();
             this._currentSe = null;
@@ -58,9 +59,14 @@ class SoundManager {
             TweenMax.to(this._currentBgm, 0, { volume: 0 });
             return;
         }
+        if (bgmName && bgmName !== "off" && bgmName === this._currentBgmName && this._currentBgm) {
+            this._currentBgm.paused = false;
+            return;
+        }
         if (this._currentBgm) { this._currentBgm.stop(); }
-        if (bgmName == "off") { return; }
+        if (bgmName == "off") { this._currentBgmName = null; return; }
 
+        this._currentBgmName = bgmName;
         this._currentBgm = this._loader.resources[`bgm${bgmName}`].sound;
         this._currentBgm.autoPlay = true;
         this._currentBgm.play({

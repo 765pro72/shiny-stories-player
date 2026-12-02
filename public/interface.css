@@ -121,7 +121,7 @@ dialog[open]{animation:soft-open .18s ease-out}
 #cardDetail .anime4k-control select{font-size:11px;padding:6px;max-width:190px}
 #cardDetail .anime4k-actual{font-size:10px}
 #cardDetail .media-quality-status{font-size:10px}
-#cardImageViewport{flex:1;min-height:0;width:100%;height:auto;max-height:none;container-type:size;overflow:hidden;background:#18232c;display:grid;place-items:center;border-radius:9px;--image-ratio:1.775;--card-zoom:1}
+#cardImageViewport{flex:1 1 min(68vh,860px);min-height:min(360px,50vh);width:100%;height:min(68vh,860px);max-height:none;container-type:size;overflow:hidden;background:#18232c;display:grid;place-items:center;border-radius:9px;--image-ratio:1.775;--card-zoom:1}
 #cardImageViewport.zoomed{overflow:auto;place-items:start center}
 #cardImageViewport .card-image-render{width:calc(min(100cqw,100cqh * var(--image-ratio)) * var(--card-zoom));height:calc(min(100cqh,100cqw / var(--image-ratio)) * var(--card-zoom));aspect-ratio:auto!important;max-width:none;max-height:none;flex:none}
 #cardImageViewport #fullCard{width:calc(min(100cqw,100cqh * var(--image-ratio)) * var(--card-zoom));height:calc(min(100cqh,100cqw / var(--image-ratio)) * var(--card-zoom));max-width:none;max-height:none;object-fit:contain;border-radius:0}

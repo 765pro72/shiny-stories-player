@@ -442,7 +442,7 @@
       }
       screenEl.append(head);
 
-      for (const l of (item.lines || [])) {
+      const appendBubble = (targetEl, l) => {
         const isP = /プロデューサー|制作人|^P$/i.test(l.speaker || l.name || '');
         const spk = l.speaker || l.name || item.idol || '偶像';
         const row = document.createElement('div');
@@ -516,7 +516,42 @@
           });
         }
         row.append(av, b);
-        screenEl.append(row);
+        targetEl.append(row);
+      };
+
+      if (item.hasBranches && Array.isArray(item.branches) && item.branches.length) {
+        for (const l of (item.opening || [])) appendBubble(screenEl, l);
+        const choiceWrap = document.createElement('div');
+        choiceWrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;margin:6px 0;border-radius:10px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.25);align-items:center;';
+        const hint = document.createElement('span');
+        hint.style.cssText = 'font-size:11px;color:#7dd3fc;font-weight:700;margin-right:4px;';
+        hint.textContent = '分支选项：';
+        choiceWrap.append(hint);
+        const branchBody = document.createElement('div');
+        branchBody.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
+        const showBranch = (idx) => {
+          choiceWrap.querySelectorAll('button[data-bidx]').forEach((btn, i) => {
+            btn.classList.toggle('active', i === idx);
+          });
+          branchBody.innerHTML = '';
+          const br = item.branches[idx];
+          for (const l of (br?.lines || [])) appendBubble(branchBody, l);
+          for (const l of (item.ending || [])) appendBubble(branchBody, l);
+        };
+        item.branches.forEach((br, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'ph-btn ghost' + (idx === 0 ? ' active' : '');
+          btn.dataset.bidx = String(idx);
+          btn.style.cssText = 'height:auto;min-height:26px;padding:4px 10px;font-size:11.5px;text-align:left;';
+          btn.textContent = `${String.fromCharCode(65 + idx)}. ${br.trans || br.text}`;
+          btn.onclick = () => showBranch(idx);
+          choiceWrap.append(btn);
+        });
+        screenEl.append(choiceWrap, branchBody);
+        showBranch(0);
+      } else {
+        for (const l of (item.lines || [])) appendBubble(screenEl, l);
       }
     };
 
@@ -947,6 +982,8 @@
   ];
 
   let idleFadeTimer = null;
+  let currentArtPick = null;
+  let dimLevel = 0; // 0: 100%, 1: 65%, 2: 35%
 
   function setHomeFrameVisibility(active) {
     try {
@@ -977,8 +1014,7 @@
       artList.push({ url: '/app-icon.png', name: '283 Production', storyKey: '' });
     }
 
-    let dimLevel = 0; // 0: 100%, 1: 65%, 2: 35%
-    let currentArtPick = null;
+    dimLevel = 0; // 0: 100%, 1: 65%, 2: 35%
 
     if (!ambientEl) {
       ambientEl = document.createElement('div');
@@ -1866,7 +1902,7 @@
         window.CharacterPortraits.mount(heroAv, ov.idol);
       }
 
-      const idolEntry = allIdols.find(x => x.name === ov.idol);
+      const idolEntry = IDOLS_28.find(x => x.name === ov.idol) || [...IDOL_BY_ID.values()].find(x => x.name === ov.idol);
       const nameRow = document.getElementById('phDossierNameRow');
       if (idolEntry && nameRow) {
         fetch('/data/official-extras.json').then(r => (r.ok ? r.json() : null)).then(ex => {
@@ -2182,10 +2218,10 @@
           <span class="mh-txt"><strong>桌面小人伙伴（透明桌宠）</strong><small>283 两头身小人常驻桌面、随歌起舞、AI 对话与记事本</small></span>
           <span class="mh-badge">桌面</span>
         </button>
-        <button type="button" class="mh-item" data-act="ministage">
-          <span class="mh-ico">🎭</span>
-          <span class="mh-txt"><strong>283 迷你排练室 &amp; 5人 LIVE 小剧场</strong><small>官方两头身 5 人编队、培育排练与 LIVE 应援</small></span>
-          <span class="mh-badge mh-badge--ministage">小人</span>
+        <button type="button" class="mh-item" data-act="shinsekai">
+          <span class="mh-ico">✨</span>
+          <span class="mh-txt"><strong>283 新世界剧场（AI 伴聊 &amp; 分支工坊）</strong><small>互动剧场、可视化分支画布、长期记忆与扫码伴聊</small></span>
+          <span class="mh-badge mh-badge--ministage">新世界</span>
         </button>
         <button type="button" class="mh-item" data-act="pack4k">
           <span class="mh-ico">💎</span>
@@ -2275,6 +2311,10 @@
         else if (act === 'companion') document.getElementById('btnCompanion')?.click();
         else if (act === 'pack4k') openPack4kModal();
         else if (act === 'comics') openComicsGallery();
+        else if (act === 'shinsekai') {
+          if (window.__shinyShell?.navigate) window.__shinyShell.navigate('shinsekai.html');
+          else location.href = 'shinsekai.html';
+        }
         else if (act === 'ministage') {
           if (window.__shinyShell?.navigate) window.__shinyShell.navigate('mini-stage.html');
           else location.href = 'mini-stage.html';

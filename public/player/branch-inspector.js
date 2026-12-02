@@ -412,6 +412,9 @@
     else if (activeGroupIdx >= parsed.groups.length) activeGroupIdx = 0;
 
     const p = window.ScenarioBridge?.player;
+    if (p && p._scenarioPlayer?._textPlayer?.playing) {
+      try { p._scenarioPlayer.endText(); } catch {}
+    }
     if (p && !p._paused) {
       wasPlayingBeforeOpen = true;
       try { p.pause(); } catch {}
