@@ -46,7 +46,7 @@
 
   const readJson = (key, fallback) => {
     try {
-      const raw = localStorage.getItem(key);
+      const raw = localStorage.getItem(key) || window.desktop?.getState?.()?.[key];
       return raw ? { ...fallback, ...JSON.parse(raw) } : { ...fallback };
     } catch { return { ...fallback }; }
   };
@@ -118,7 +118,18 @@
   const elAiKey = $('#aiApiKey');
   const elAiPrompt = $('#aiQuickPrompt');
 
-  let currentIdol = IDOLS.find(i => i.id === cfg.idolId) || IDOLS[0];
+  const OWNER_ID_TO_IDOL = {
+    '1': 'mano', '2': 'hiori', '3': 'meguru', '4': 'kogane', '5': 'mamimi', '6': 'sakuya', '7': 'yuika', '8': 'kiriko',
+    '9': 'kaho', '10': 'chiyoko', '11': 'juri', '12': 'rinze', '13': 'natsuha', '14': 'amana', '15': 'tenka', '16': 'chiyuki',
+    '17': 'asahi', '18': 'fuyuko', '19': 'mei', '20': 'toru', '21': 'madoka', '22': 'koito', '23': 'hinana',
+    '24': 'nichika', '25': 'mikoto', '26': 'luca', '27': 'hana', '28': 'haruki', staff: 'hazuki'
+  };
+  const initialOwnerIdol = cfg.chibiOwnerId && cfg.chibiOwnerId !== 'special'
+    ? OWNER_ID_TO_IDOL[String(cfg.chibiOwnerId)]
+    : '';
+  if (initialOwnerIdol) cfg.idolId = initialOwnerIdol;
+
+  let currentIdol = IDOLS.find(i => i.id === (initialOwnerIdol || cfg.idolId)) || IDOLS[0];
   let lineIdx = 0;
   let currentAudio = null;
   let lastChimedHourKey = '';
@@ -254,7 +265,7 @@
     }
   }
 
-  function applyIdol(idol, greet = true) {
+  function applyIdol(idol, greet = true, fromUser = false) {
     currentIdol = idol;
     cfg.idolId = idol.id;
     writeJson(CFG_KEY, cfg);
@@ -282,7 +293,7 @@
       writeJson(TTS_KEY, ttsCfg);
       updateTtsBadge(false);
     }
-    try { window.__companionApplyIdolHook?.(idol); } catch {}
+    try { window.__companionApplyIdolHook?.(idol, fromUser); } catch {}
   }
 
   function spawnSparkles(count = 7) {
@@ -536,7 +547,7 @@
       label.textContent = idol.name;
       btn.append(pic, label);
       btn.addEventListener('click', () => {
-        applyIdol(idol, true);
+        applyIdol(idol, true, true);
         closeAllDrawers();
         spawnSparkles(8);
       });
@@ -1504,15 +1515,17 @@
     }
   }
 
-  window.__companionApplyIdolHook = (idol) => {
+  window.__companionApplyIdolHook = (idol, fromUser = false) => {
     const oid = IDOL_TO_CATALOG_OWNER[idol.id] || '24';
-    if (cfg.chibiOwnerId !== oid) {
-      cfg.chibiOwnerId = oid;
-      cfg.chibiPath = pickDefaultChibiPath(oid);
-      writeJson(CFG_KEY, cfg);
-      if (getChibiMode() !== 'avatar' && cfg.chibiPath) loadChibiModel(cfg.chibiPath);
+    if (fromUser || !cfg.chibiPath) {
+      if (cfg.chibiOwnerId !== oid || !cfg.chibiPath) {
+        cfg.chibiOwnerId = oid;
+        cfg.chibiPath = pickDefaultChibiPath(oid);
+        writeJson(CFG_KEY, cfg);
+        if (getChibiMode() !== 'avatar' && cfg.chibiPath) loadChibiModel(cfg.chibiPath);
+      }
     }
-    renderChibiOutfits(oid);
+    renderChibiOutfits(cfg.chibiOwnerId || oid);
   };
 
   window.__companionNowPlayingHook = (playing) => {
@@ -1648,10 +1661,13 @@
   try {
     window.desktop?.onCompanionOutfit?.((p) => {
       if (!p || !p.path) return;
-      if (getChibiMode() === 'avatar') cfg.mode = 'chibi';
+      if (getChibiMode() === 'avatar') cfg.mode = 'chibi-desk';
       if (p.ownerId) cfg.chibiOwnerId = String(p.ownerId);
       cfg.chibiPath = p.path;
       cfg.chibiLabel = p.label || '';
+      const mappedIdolId = p.ownerId && String(p.ownerId) !== 'special' ? OWNER_ID_TO_IDOL[String(p.ownerId)] : '';
+      const matchedIdol = mappedIdolId ? IDOLS.find(i => i.id === mappedIdolId) : null;
+      if (matchedIdol) applyIdol(matchedIdol, false, false);
       writeJson(CFG_KEY, cfg);
       syncModeUI();
       renderChibiOutfits(cfg.chibiOwnerId);

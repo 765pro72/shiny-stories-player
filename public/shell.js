@@ -1781,7 +1781,9 @@
       if (!window.desktop?.setFullScreen) syncFullscreenUI(!!document.fullscreenElement);
     });
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'F11' && !e.ctrlKey && !e.altKey && !e.metaKey && !window.desktop?.setFullScreen) {
+      const isF11 = e.key === 'F11' && !e.ctrlKey && !e.altKey && !e.metaKey;
+      const isAltEnter = e.key === 'Enter' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+      if ((isF11 || isAltEnter) && !e.repeat && !window.desktop?.setFullScreen) {
         e.preventDefault();
         toggleTrueFullscreen().catch(() => {});
       }
@@ -1797,7 +1799,7 @@
     if (elBtnFullscreen) {
       elBtnFullscreen.classList.toggle('is-active', isTrueFullscreen);
       elBtnFullscreen.setAttribute('aria-pressed', String(isTrueFullscreen));
-      elBtnFullscreen.dataset.tip = isTrueFullscreen ? '退出真全屏  F11' : '真全屏  F11';
+      elBtnFullscreen.dataset.tip = isTrueFullscreen ? '退出真全屏  F11 / Alt+Enter' : '真全屏  F11 / Alt+Enter';
     }
     requestAnimationFrame(() => {
       measureActivePill(true);

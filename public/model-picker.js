@@ -185,28 +185,40 @@
 
   async function applyAsCompanionChibi(choice) {
     if (!choice) return;
+    const OWNER_TO_COMPANION_IDOL = {
+      '1': 'mano', '2': 'hiori', '3': 'meguru', '4': 'kogane', '5': 'mamimi', '6': 'sakuya', '7': 'yuika', '8': 'kiriko',
+      '9': 'kaho', '10': 'chiyoko', '11': 'juri', '12': 'rinze', '13': 'natsuha', '14': 'amana', '15': 'tenka', '16': 'chiyuki',
+      '17': 'asahi', '18': 'fuyuko', '19': 'mei', '20': 'toru', '21': 'madoka', '22': 'koito', '23': 'hinana',
+      '24': 'nichika', '25': 'mikoto', '26': 'luca', '27': 'hana', '28': 'haruki', staff: 'hazuki'
+    };
     let cmpCfg = {};
-    try { cmpCfg = JSON.parse(localStorage.getItem('shiny.companionConfig') || '{}'); } catch {}
+    try {
+      const raw = localStorage.getItem('shiny.companionConfig') || window.desktop?.getState?.()?.['shiny.companionConfig'];
+      if (raw) cmpCfg = JSON.parse(raw);
+    } catch {}
+    const mappedIdolId = OWNER_TO_COMPANION_IDOL[String(owner.id)];
+    if (mappedIdolId) cmpCfg.idolId = mappedIdolId;
     cmpCfg.mode = cmpCfg.mode === 'chibi-stage' ? 'chibi-stage' : 'chibi-desk';
-    cmpCfg.chibiOwnerId = owner.id;
+    cmpCfg.chibiOwnerId = String(owner.id);
     cmpCfg.chibiPath = choice.path;
     cmpCfg.chibiLabel = choice.label;
     cmpCfg.chibiIcon = choice.icon || '';
     const val = JSON.stringify(cmpCfg);
     try { localStorage.setItem('shiny.companionConfig', val); } catch {}
     try { window.desktop?.saveState?.({ 'shiny.companionConfig': val }); } catch {}
+    const payload = {
+      ownerId: String(owner.id),
+      ownerName: owner.name,
+      path: choice.path,
+      label: choice.label,
+      icon: choice.icon || ''
+    };
     try {
-      await window.desktop?.notifyCompanionOutfit?.({
-        ownerId: owner.id,
-        ownerName: owner.name,
-        path: choice.path,
-        label: choice.label,
-        icon: choice.icon || ''
-      });
       const isOpen = await window.desktop?.isCompanionOpen?.();
       if (!isOpen && window.desktop?.toggleCompanion) {
         await window.desktop.toggleCompanion();
       }
+      await window.desktop?.notifyCompanionOutfit?.(payload);
     } catch {}
     $('#applyHint').textContent = `✓ 已设为桌面敲键盘小人：${choice.label}`;
   }
