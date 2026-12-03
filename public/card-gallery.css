@@ -204,21 +204,26 @@ html[data-theme="dark"] .cg-comics-btn {
 }
 .card-sign-item {
   position: absolute;
+  pointer-events: none;
+  user-select: none;
+}
+.card-sign-hit {
+  position: absolute;
   pointer-events: auto;
   cursor: grab;
   touch-action: none;
   user-select: none;
-  border-radius: 8px;
-  padding: 4px;
+  border-radius: 6px;
   border: 1.5px dashed transparent;
+  box-sizing: border-box;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
-.card-sign-item:hover,
-.card-sign-item.is-dragging {
+.card-sign-hit:hover,
+.card-sign-hit.is-dragging {
   border-color: rgba(244, 114, 182, 0.85);
   background: rgba(15, 23, 42, 0.18);
 }
-.card-sign-item.is-dragging {
+.card-sign-hit.is-dragging {
   cursor: grabbing;
 }
 .card-sign-img {
@@ -228,7 +233,7 @@ html[data-theme="dark"] .cg-comics-btn {
   pointer-events: none;
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.38));
 }
-#cardImageViewport:fullscreen .card-sign-item:not(.is-dragging) {
+#cardImageViewport:fullscreen .card-sign-hit:not(.is-dragging) {
   border-color: transparent;
   background: transparent;
 }

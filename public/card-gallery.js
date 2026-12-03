@@ -554,7 +554,13 @@ const signImg=document.createElement('img');
 signImg.className='card-sign-img';
 signImg.draggable=false;
 signImg.alt='偶像亲笔签名';
-signItem.append(signImg);
+const signHit=document.createElement('div');
+ signHit.className='card-sign-hit';
+ signItem.append(signImg,signHit);
+let signBox={x:0,y:0,w:1,h:1};
+function applySignBox(){signHit.style.left=(signBox.x*100).toFixed(2)+'%';signHit.style.top=(signBox.y*100).toFixed(2)+'%';signHit.style.width=(signBox.w*100).toFixed(2)+'%';signHit.style.height=(signBox.h*100).toFixed(2)+'%';}
+function measureSignBox(){try{const nw=signImg.naturalWidth,nh=signImg.naturalHeight;if(!nw||!nh)return;const k=Math.min(1,256/Math.max(nw,nh)),cw=Math.max(1,Math.round(nw*k)),ch=Math.max(1,Math.round(nh*k));const c=document.createElement('canvas');c.width=cw;c.height=ch;const cx=c.getContext('2d',{willReadFrequently:true});cx.drawImage(signImg,0,0,cw,ch);const d=cx.getImageData(0,0,cw,ch).data;let x0=cw,y0=ch,x1=-1,y1=-1;for(let y=0;y<ch;y++)for(let x=0;x<cw;x++){if(d[(y*cw+x)*4+3]>24){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}}if(x1<0){signBox={x:0,y:0,w:1,h:1};}else{const pad=2;x0=Math.max(0,x0-pad);y0=Math.max(0,y0-pad);x1=Math.min(cw-1,x1+pad);y1=Math.min(ch-1,y1+pad);signBox={x:x0/cw,y:y0/ch,w:(x1-x0+1)/cw,h:(y1-y0+1)/ch};}}catch{signBox={x:0,y:0,w:1,h:1};}applySignBox();}
+signImg.addEventListener('load',measureSignBox);
 signLayer.append(signItem);
 
 function applySignStyle(st){
@@ -627,17 +633,17 @@ signOpacityInput.onchange=()=>writeSignStore();
 btnSignReset.onclick=()=>{const st=saveSignState({...SIGN_DEFAULT,enabled:true},true);applySignStyle(st);};
 
 let signDrag=null;
-signItem.addEventListener('pointerdown',e=>{
+signHit.addEventListener('pointerdown',e=>{
   if(e.button!==0)return;
   e.preventDefault();e.stopPropagation();
   const rect=signLayer.getBoundingClientRect();
   if(!rect.width||!rect.height)return;
   const st=getSignState();
   signDrag={id:e.pointerId,sx:e.clientX,sy:e.clientY,ox:st.x,oy:st.y,w:rect.width,h:rect.height};
-  signItem.classList.add('is-dragging');
-  try{signItem.setPointerCapture(e.pointerId);}catch{}
+  signHit.classList.add('is-dragging');
+  try{signHit.setPointerCapture(e.pointerId);}catch{}
 });
-signItem.addEventListener('pointermove',e=>{
+signHit.addEventListener('pointermove',e=>{
   if(!signDrag||e.pointerId!==signDrag.id)return;
   const nx=Math.max(0.04,Math.min(0.96,signDrag.ox+(e.clientX-signDrag.sx)/signDrag.w));
   const ny=Math.max(0.04,Math.min(0.96,signDrag.oy+(e.clientY-signDrag.sy)/signDrag.h));
@@ -647,13 +653,13 @@ signItem.addEventListener('pointermove',e=>{
 const endSignDrag=e=>{
   if(!signDrag||e.pointerId!==signDrag.id)return;
   signDrag=null;
-  signItem.classList.remove('is-dragging');
+  signHit.classList.remove('is-dragging');
   writeSignStore();
 };
-signItem.addEventListener('pointerup',endSignDrag);
-signItem.addEventListener('pointercancel',endSignDrag);
-signItem.addEventListener('dblclick',e=>e.stopPropagation());
-signItem.addEventListener('wheel',e=>{
+signHit.addEventListener('pointerup',endSignDrag);
+signHit.addEventListener('pointercancel',endSignDrag);
+signHit.addEventListener('dblclick',e=>e.stopPropagation());
+signHit.addEventListener('wheel',e=>{
   if(e.ctrlKey)return;
   e.preventDefault();e.stopPropagation();
   const cur=getSignState();
