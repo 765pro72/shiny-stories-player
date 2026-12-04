@@ -543,7 +543,12 @@ async function main() {
       assert(!/[\uac00-\ud7af]/.test(String(r[f] || '')), `Hangul found in catalog ${r.key}.${f}: ${r[f]}`);
     }
     assert(!/^produce_events_/i.test(String(r.title || '')), `Raw produce_events_* title in catalog ${r.key}: ${r.title}`);
+    assert(!/^[a-z0-9]+_[a-z0-9_]+$/i.test(String(r.group || '')), `Raw underscore folder group in catalog ${r.key}: ${r.group}`);
   }
+  const voicePanelHtml = fs.readFileSync(path.join(root, 'public/story-voice-panel.html'), 'utf8');
+  const voiceJs = fs.readFileSync(path.join(root, 'public/story-voice.js'), 'utf8');
+  assert(voicePanelHtml.includes('id="ttsDeselectNarrator"'), 'story-voice-panel.html missing #ttsDeselectNarrator');
+  assert(voiceJs.includes('#ttsDeselectNarrator'), 'story-voice.js missing #ttsDeselectNarrator handler');
   const picnicGrps = new Set(catalog.filter(r => /picnic/i.test(r.group || '')).map(r => `${r.category}|${r.group}`));
   assert.strictEqual(picnicGrps.size, 1, `PiCNiC BASKET should be unified into 1 group, got ${[...picnicGrps].join(', ')}`);
   console.log('PASS zero Hangul & zero produce_events_* regression across catalog/guide/navigation/metadata');

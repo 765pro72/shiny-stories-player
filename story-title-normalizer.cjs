@@ -324,6 +324,21 @@ const IDOL_CANON_MAP = {
   'シャニP': '制作人', 'プロデューサー': '制作人'
 };
 
+const RAW_FOLDER_GROUP_MAP = {
+  '3rd_produce_area': 'G.R.A.D.篇',
+  '4th_produce_area': 'Landing Point篇',
+  '5th_produce_area': 'S.T.E.P.篇',
+  'fan_meeting': '粉丝感谢祭篇',
+  'birthday_event': '生日特别剧情',
+  'mypage_communications': '主页对话',
+  'produce_communication_promise_results': '约定结果',
+  'produce_communication_televisions': '电视出演',
+  'produce_communications': 'Morning',
+  'produce_communication_judges': '评审剧情',
+  'produce_communication_cheers': '试镜前',
+  'produce_communication_auditions': '试镜后'
+};
+
 function cleanCatalogMetadata(catalog) {
   if (!Array.isArray(catalog)) return { changed: 0 };
   const normRes = normalizeCatalogTitles(catalog);
@@ -349,7 +364,7 @@ function cleanCatalogMetadata(catalog) {
         s.group = 'W.I.N.G.篇';
       } else if (/감사제/.test(s.group)) {
         s.category = '偶像剧情';
-        s.group = '粉丝感谢祭';
+        s.group = '粉丝感谢祭篇';
       } else if (String(s.key || '').startsWith('produce_communication_promise_results/')) {
         s.idol = '和泉爱依';
         s.category = '偶像剧情';
@@ -383,6 +398,10 @@ function cleanCatalogMetadata(catalog) {
       s.group = '季节活动剧情';
       if (s.category === '官方补充剧情') s.category = '节日剧情';
       fixed++;
+    } else if (/^seasonal_present_event_/i.test(s.group || '')) {
+      s.group = '节日礼物剧情';
+      if (s.category === '官方补充剧情') s.category = '节日剧情';
+      fixed++;
     } else if (/^joke\d{4}$/i.test(s.group || '')) {
       s.group = '愚人节特别剧情';
       s.category = '活动剧情';
@@ -390,6 +409,9 @@ function cleanCatalogMetadata(catalog) {
     } else if (s.group === 'business_unit_communication') {
       s.group = '组合营业剧情';
       s.category = '营业剧情';
+      fixed++;
+    } else if (s.group && RAW_FOLDER_GROUP_MAP[s.group]) {
+      s.group = RAW_FOLDER_GROUP_MAP[s.group];
       fixed++;
     }
 
