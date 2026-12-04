@@ -1332,3 +1332,22 @@ html body.page-home.is-clean-fullscreen footer {
   background-position: center center !important;
   transition: none !important;
 }
+
+@media (max-width: 559px), (orientation: landscape) and (max-height: 520px) {
+  .guide-unified .inline-series .story-download-row {
+    gap: 6px !important;
+    padding: 4px 0 !important;
+  }
+  .guide-unified .inline-series .story-download-row > .inline-story {
+    flex: 1 1 100% !important;
+    padding: 9px 10px !important;
+  }
+  .guide-unified .inline-series .story-download-row > .story-actions-cluster {
+    margin-left: auto !important;
+    max-width: 100% !important;
+  }
+  .story-actions-cluster .story-action-btn {
+    min-height: 26px !important;
+    padding: 0 8px !important;
+  }
+}

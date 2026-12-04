@@ -9,6 +9,8 @@
  };
  const spans = {1:0,2:330,3:520,4:660,5:760};
  const targetHeight = .81;
+ const chibiMixedHeight = 480;
+ const chibiSoloHeight = 560;
  function frame(width,height){const cover=Math.max(width/1136,height/640);return{left:(1136-width/cover)/2,top:(640-height/cover)/2,width:width/cover,height:height/cover};}
  function distanceForCount(count){return count<=1?'short':count===2?'middle':count===3?'long':'super_long';}
  function sharedScale(boundsList,viewport,distance='middle'){
@@ -17,10 +19,10 @@
   const reference=adults.length?adults[adults.length-1]:(valid.length?Math.max(960,valid[valid.length-1]):960);
   return frame(viewport.width,viewport.height).height*targetHeight/reference*(distances[distance]||distances.middle).scale;
  }
- function place(bounds,slot,count,viewport,distance='middle',scale=null){
+ function place(bounds,slot,count,viewport,distance='middle',scale=null,opts=null){
   count=Math.min(5,Math.max(1,count));const zoom=distances[distance]||distances[distanceForCount(count)],v=frame(viewport.width,viewport.height);
   const effectiveScale=Number.isFinite(Number(scale))&&Number(scale)>0?Number(scale):sharedScale([bounds],viewport,distance);
-  const lift=Number(zoom.offset)||0;
+  const lift=opts?.isChibi?Math.min(Number(zoom.offset)||0,16):(Number(zoom.offset)||0);
   const baseline=v.top+v.height+14+lift;
   const span=Math.min(spans[count],v.width*(distance==='short'?.84:.78)),center=568+(count===1?0:(slot/(count-1)-.5)*span);
   const y=baseline-(bounds.y+bounds.height)*effectiveScale;
@@ -55,10 +57,19 @@
  } function layoutGroup(items,viewport,distance='middle'){
   const list=(items||[]).filter(item=>item&&item.bounds);
   const count=list.length;if(!count)return[];
-  const scale=sharedScale(list.map(item=>item.bounds),viewport,distance);
-  return list.map((item,index)=>place(item.bounds,index,count,viewport,distance,scale));
+  const adultBounds=list.filter(item=>!item.isChibi).map(item=>item.bounds);
+  const baseScale=sharedScale(adultBounds.length?adultBounds:list.map(item=>item.bounds),viewport,distance);
+  const chibiTargetH=adultBounds.length?chibiMixedHeight:chibiSoloHeight;
+  return list.map((item,index)=>{
+   if(item.isChibi){
+    const rawH=Math.max(60,Number(item.bounds?.height)||200);
+    const chibiScale=baseScale*(chibiTargetH/rawH);
+    return place(item.bounds,index,count,viewport,distance,chibiScale,{isChibi:true});
+   }
+   return place(item.bounds,index,count,viewport,distance,baseScale);
+  });
  }
- const api={place,clampSlot,packCenters,layoutGroup,frame,distances,distanceForCount,sharedScale,targetHeight};
+ const api={place,clampSlot,packCenters,layoutGroup,frame,distances,distanceForCount,sharedScale,targetHeight,chibiMixedHeight,chibiSoloHeight};
  if(typeof module==='object'&&module.exports)module.exports=api;else scope.HomeLayout=api;
 })(typeof window==='object'?window:globalThis);
 

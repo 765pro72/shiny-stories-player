@@ -8,6 +8,7 @@
  const voiceList=i=>{const p=idol(i),o=p?.outfits.find(o=>o.key===entries[i]?.outfit);return [...(o?.homeVoices?.length?o.homeVoices:p?.voices||[]),...(p?.castingVoices||[])]};
  function save(){prefs.count=entries.length;prefs.distance=prefs.distance||HomeLayout.distanceForCount(entries.length);prefs.members=entries.map(e=>({idol:e.idol,outfit:e.outfit}));stage.save()}
  function prewarm(i){const p=idol(i),outfit=p?.outfits.find(o=>o.key===entries[i]?.outfit),trust=Number(prefs.trustById?.[p?.id]||0);if(!p)return;const items=[...HomeInteraction.voices(p,outfit,trust,null).slice(0,1),...['head','breast'].flatMap(r=>HomeInteraction.voices(p,outfit,trust,r).slice(0,1))];setTimeout(()=>{for(const v of items){if(preloaded.has(v.path))continue;audioFor(v.path)}},2200)}
+ const isChibiOutfit=o=>Boolean(o?.isChibi||/\/(?:cb|cb_costume|cb_gasha)\/|tap_counter_events|collaborate\//.test(String(o?.path||'')));
  const layoutBounds=new WeakMap(),placed=new WeakSet(),motions=new Map();
  app.ticker.add(()=>{const now=performance.now();for(const [model,motion] of motions){if(!model.transform){motions.delete(model);continue}const t=Math.min(1,(now-motion.at)/320),p=1-Math.pow(1-t,3);model.position.set(motion.x+(motion.to.x-motion.x)*p,motion.y+(motion.to.y-motion.y)*p);model.scale.set(motion.scale+(motion.to.scale-motion.scale)*p);if(t===1)motions.delete(model)}});
  function layout(){
@@ -17,13 +18,14 @@
   const visible=[];
   entries.forEach((entry,i)=>{const m=i?models[i]:stage.getModel();if(!m)return;
    let bounds=layoutBounds.get(m);if(!bounds){const b=m.getLocalBounds();if(!b.width||!b.height)return;bounds={x:b.x,y:b.y,width:b.width,height:b.height};layoutBounds.set(m,bounds)}
-   visible.push({entry,i,m,bounds});
+   const outfit=idol(i)?.outfits.find(o=>o.key===entry.outfit);
+   visible.push({entry,i,m,bounds,isChibi:isChibiOutfit(outfit)});
   });
   const anchor=visible.find(item=>item.i===0)||visible[0],baseScale=HomeLayout.sharedScale(anchor?[anchor.bounds]:[],viewport,distance);
   const gap=count>1?Math.max(4,Math.round(16-count*2)):0;
-  const laid=HomeLayout.layoutGroup(visible.map(item=>({slot:item.i,bounds:item.bounds})),viewport,distance);
-  visible.forEach(({entry,i,m,bounds},slotIndex)=>{
-   const to=laid[slotIndex]||HomeLayout.place(bounds,i,count,viewport,distance);
+  const laid=HomeLayout.layoutGroup(visible.map(item=>({slot:item.i,bounds:item.bounds,isChibi:item.isChibi})),viewport,distance);
+  visible.forEach(({entry,i,m,bounds,isChibi},slotIndex)=>{
+   const to=laid[slotIndex]||HomeLayout.place(bounds,i,count,viewport,distance,null,{isChibi});
    if(placed.has(m))motions.set(m,{at:performance.now(),x:m.x,y:m.y,scale:m.scale.x,to});else{m.position.set(to.x,to.y);m.scale.set(to.scale);placed.add(m)}
    m.zIndex=i;report.push({slot:i,...to,bounds});
   });$('#homeDistance').value=distance;updateConversationAvailability();app.stage.sortableChildren=true;$('#idol').dataset.layout=JSON.stringify(report);prewarm(0);
@@ -99,7 +101,7 @@
  $('#btnRandomCurrent')?.addEventListener('click',()=>randomizeSlot(editing));
  $('#btnRandomAll')?.addEventListener('click',()=>randomizeAll(entries.length||5));
  window.homeMulti={layout,applyWardrobeOutfit,speakBlank,getEditingSlot:()=>editing,startConversation,rescheduleConversation:()=>scheduleConversation(),getMatchedConversations:conversationChoices,isConversationPlaying:()=>conversationPlaying,randomizeSlot,randomizeAll,inspect:()=>entries.map((entry,i)=>({slot:i,id:entry.idol,outfit:entry.outfit,mouth:window.HomeVoicePolicy?.inspect(i?models[i]:stage.getModel())}))};
- function idle(m){if(!m)return;HomeVoicePolicy.stopMouth(m);const names=m.spineData.animations.map(a=>a.name),name=names.includes('wait1')?'wait1':names.find(x=>x.startsWith('wait'));if(name)HomeVoicePolicy.animate(m,name,0,true);if(names.includes('blank'))HomeVoicePolicy.animate(m,'blank',1,true);else{const face=m.state.getCurrent(1);if(face&&face.animation.name!=='<empty>')m.state.setEmptyAnimation(1,.3)}for(let j=2;j<m.state.tracks.length;j++){const current=m.state.getCurrent(j);if(current&&current.animation.name!=='<empty>')m.state.setEmptyAnimation(j,.3)}}
+ function idle(m,isChibi){if(!m)return;HomeVoicePolicy.stopMouth(m);const names=m.spineData.animations.map(a=>a.name),name=isChibi?(['wait','wait_01','talk_wait'].find(n=>names.includes(n))||names[0]):(names.includes('wait1')?'wait1':(names.find(x=>x.startsWith('wait'))||names[0]));if(name)HomeVoicePolicy.animate(m,name,0,true);if(names.includes('blank'))HomeVoicePolicy.animate(m,'blank',1,true);else{const face=m.state.getCurrent(1);if(face&&face.animation.name!=='<empty>')m.state.setEmptyAnimation(1,.3)}for(let j=2;j<m.state.tracks.length;j++){const current=m.state.getCurrent(j);if(current&&current.animation.name!=='<empty>')m.state.setEmptyAnimation(j,.3)}}
  // Official multi-idol idle animation cycling for extra slots (11–19s staggered)
  setInterval(()=>{
   if(!isHomeActive()||conversationPlaying||(extraAudio&&!extraAudio.paused))return;
@@ -114,7 +116,7 @@
   }
  },13500);
  function stopExtra(preserveConversation=false){extraVoiceSerial++;if(!preserveConversation){conversationSerial++;conversationPlaying=false;conversationWaitCancel?.();conversationWaitCancel=null}if(extraAudio){extraAudio.pause();extraAudio.currentTime=0;extraAudio=null;if(lastExtra)idle(lastExtra.i?models[lastExtra.i]:stage.getModel());window.dispatchEvent(new CustomEvent('home-voice',{detail:false}))}}
- async function load(i){if(!i)return;const e=entries[i],p=idol(i),outfit=p?.outfits.find(x=>x.key===e.outfit);if(!outfit)return;const token=tokens[i]=(tokens[i]||0)+1;$('#outfitStatus').textContent='正在加载位置 '+(i+1)+'…';try{const spineData=await(window.getSpineData?window.getSpineData('/asset-original/'+outfit.path):new Promise((resolve,reject)=>{const loader=new PIXI.Loader();let done=false;loader.onError.add(err=>{if(!done){done=true;reject(err)}});loader.add('idol','/asset-original/'+outfit.path).load((_,x)=>{if(!done){done=true;x.idol?.spineData?resolve(x.idol.spineData):reject(Error('立绘数据不可用'))}})}) );if(token!==tokens[i]||entries[i]!==e)return;const m=new PIXI.spine.Spine(spineData);try{m.skeleton.setSkinByName('normal')}catch{if(m.spineData.skins.some(x=>x.name==='default'))m.skeleton.setSkinByName('default')}m.skeleton.setToSetupPose();m.stateData.defaultMix=.3;window.installHomeIdleLoop(m);if(models[i]){app.stage.removeChild(models[i]);models[i].destroy({children:true,texture:false,baseTexture:false})}models[i]=m;app.stage.addChild(m);idle(m);try{m.update(0.016);m.skeleton.updateWorldTransform();m.updateTransform()}catch{}layout();prewarm(i);if(i===editing)$('#outfitStatus').textContent='已加载位置 '+(i+1)+'：'+p.name;
+ async function load(i){if(!i)return;const e=entries[i],p=idol(i),outfit=p?.outfits.find(x=>x.key===e.outfit);if(!outfit)return;const token=tokens[i]=(tokens[i]||0)+1;$('#outfitStatus').textContent='正在加载位置 '+(i+1)+'…';try{const spineData=await(window.getSpineData?window.getSpineData('/asset-original/'+outfit.path):new Promise((resolve,reject)=>{const loader=new PIXI.Loader();let done=false;loader.onError.add(err=>{if(!done){done=true;reject(err)}});loader.add('idol','/asset-original/'+outfit.path).load((_,x)=>{if(!done){done=true;x.idol?.spineData?resolve(x.idol.spineData):reject(Error('立绘数据不可用'))}})}) );if(token!==tokens[i]||entries[i]!==e)return;const m=new PIXI.spine.Spine(spineData);try{m.skeleton.setSkinByName('normal')}catch{if(m.spineData.skins.some(x=>x.name==='default'))m.skeleton.setSkinByName('default')}m.skeleton.setToSetupPose();m.stateData.defaultMix=.3;window.installHomeIdleLoop(m);if(models[i]){app.stage.removeChild(models[i]);models[i].destroy({children:true,texture:false,baseTexture:false})}models[i]=m;app.stage.addChild(m);idle(m,isChibiOutfit(outfit));try{m.update(0.016);m.skeleton.updateWorldTransform();m.updateTransform()}catch{}layout();prewarm(i);if(i===editing)$('#outfitStatus').textContent='已加载位置 '+(i+1)+'：'+p.name;
  }catch{if(token===tokens[i]&&i===editing)$('#outfitStatus').textContent='该立绘暂时无法加载，请换一件服装重试。'}}
  function options(el,items){el.replaceChildren(...items.map(x=>new Option(x.label,x.value)))}
  function updateTrustHint(i){const p=idol(i);if(!p||p.kind==='staff')return;const trust=Number(prefs.trustById?.[p.id]||0),outfit=p.outfits.find(o=>o.key===entries[i]?.outfit),counts=['head','breast','belly'].map(r=>HomeInteraction.voices(p,outfit,trust,r).length);$('#touchHint').textContent='当前信赖度 Lv.'+trust+' · 可用互动语音：头部 '+counts[0]+' / 上身 '+counts[1]+' / 腹部 '+counts[2]+'。点击范围使用模型自带区域。'}
