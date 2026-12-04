@@ -50,6 +50,10 @@
   let totalCount = 0;
   let canRefresh = false;
   let isPaused = false;
+  let lastDialogueStep = -1;
+  let lastScheduledStep = -1;
+  let stepToDialogueMap = new Map();
+  let stageResizeObserver = null;
   let pendingTimers = [];
   let activeNodes = new Set();
   let laneFreeAt = [];
@@ -127,6 +131,10 @@
 
   function releaseNode(node) {
     if (!node) return;
+    if (node._cleanTid) {
+      clearTimeout(node._cleanTid);
+      node._cleanTid = 0;
+    }
     activeNodes.delete(node);
     node.className = 'dm-item';
     node.style.top = '';
@@ -214,6 +222,7 @@
     stage.appendChild(node);
     activeNodes.add(node);
 
+    let durSec = 4;
     if (mode === 5) {
       topLaneFreeAt[chosenLane] = now + 3800;
       node.style.top = `${chosenLane * laneH + 4}px`;
@@ -229,7 +238,7 @@
     } else {
       const textW = Math.max(40, node.offsetWidth || (item.text.length * fontPx));
       const baseDur = (6.8 / (Number(settings.speed) || 1));
-      const durSec = Math.max(3.4, Math.min(12.5, baseDur + (textW / Math.max(300, stageW)) * 1.5));
+      durSec = Math.max(3.4, Math.min(12.5, baseDur + (textW / Math.max(300, stageW)) * 1.5));
       const enterTimeMs = (textW / (stageW + textW)) * durSec * 1000 + 350;
       laneFreeAt[chosenLane] = now + enterTimeMs;
       node.style.top = `${chosenLane * laneH + 4}px`;
@@ -241,9 +250,34 @@
     }
 
     node.onanimationend = () => releaseNode(node);
+    node._cleanTid = setTimeout(() => {
+      if (activeNodes.has(node)) releaseNode(node);
+    }, Math.round((durSec + 1.5) * 1000));
+  }
+
+  function buildStepToDialogueMap() {
+    const rawArr = window.ScenarioBridge?.raw;
+    const trArr = window.ScenarioBridge?.tracks;
+    const arr = (Array.isArray(rawArr) && rawArr.length) ? rawArr : (Array.isArray(trArr) ? trArr : []);
+    const map = new Map();
+    let dlg = 0;
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i] && arr[i].text) {
+        dlg++;
+        map.set(i, dlg);
+      }
+    }
+    stepToDialogueMap = map;
+  }
+
+  function getCurrentActiveStep() {
+    if (lastDialogueStep >= 0) return lastDialogueStep;
+    const cur = window.ScenarioBridge?.player?._trackManager?._current;
+    return Number.isInteger(cur) ? cur : -1;
   }
 
   function scheduleStep(stepIndex) {
+    lastScheduledStep = stepIndex;
     clearTimers();
     if (!settings.enabled || !byStep.has(stepIndex)) return;
     const list = byStep.get(stepIndex);
@@ -267,7 +301,9 @@
   }
 
   function setPaused(paused) {
-    isPaused = !!paused;
+    const next = Boolean(paused);
+    if (next === isPaused) return;
+    isPaused = next;
     ensureStage().classList.toggle('dm-paused', isPaused);
     const now = performance.now();
     if (isPaused) {
@@ -295,8 +331,8 @@
       clearTimers();
       clearActiveNodes();
     } else {
-      const curStep = window.ScenarioBridge?.player?._trackManager?._current;
-      if (Number.isInteger(curStep) && byStep.has(curStep)) scheduleStep(curStep);
+      const curStep = getCurrentActiveStep();
+      if (curStep >= 0 && byStep.has(curStep)) scheduleStep(curStep);
     }
     updateTriggers();
   }
@@ -331,7 +367,20 @@
     if (standaloneBtn) standaloneBtn.textContent = totalCount > 0 ? `💬 弹幕 ${totalCount}` : '💬 弹幕';
   }
 
+  function isActivePlayerFrame() {
+    try {
+      if (window.self === window.top) return true;
+      if (!frameElement) return true;
+      if (frameElement.hidden) return false;
+      if (frameElement.id && frameElement.id !== 'frame') return false;
+      return true;
+    } catch {
+      return true;
+    }
+  }
+
   function mountTriggers() {
+    if (!isActivePlayerFrame()) return;
     let hostToolbar = null;
     let hostFsControls = null;
     try {
@@ -496,8 +545,8 @@
       const j = await r.json();
       if (!j.ok) throw Error(j.error || '操作失败');
       ingestPayload({ ...j, canRefresh: true });
-      const curStep = window.ScenarioBridge?.player?._trackManager?._current;
-      if (Number.isInteger(curStep) && byStep.has(curStep)) scheduleStep(curStep);
+      const curStep = getCurrentActiveStep();
+      if (curStep >= 0 && byStep.has(curStep)) scheduleStep(curStep);
       const activeBvs = new Set((j.sources || []).map(s => s.bvid));
       let matchedInCands = false;
       candidates = candidates.map(c => {
@@ -630,11 +679,17 @@
       ? sources.map(s => `<a href="https://www.bilibili.com/video/${esc(s.bvid)}?p=${Number(s.page) || 1}" target="_blank" rel="noopener">${esc(s.bvid)} P${Number(s.page) || 1}</a>`).join(' / ')
       : '暂无关联视频';
 
+    if (!stepToDialogueMap.size) buildStepToDialogueMap();
+    const curActive = getCurrentActiveStep();
     const rowsHtml = shown.length
       ? shown.map(it => {
+          const st = Number(it.step);
+          const dlgNum = stepToDialogueMap.get(st);
+          const stepLabel = dlgNum ? `第${dlgNum}句` : `#${st + 1}`;
+          const isCur = st === curActive;
           const delaySec = ((Number(it.delayMs) || 0) / 1000).toFixed(1) + 's';
-          return `<div class="dm-list-row" data-dm-jump="${Number(it.step)}">
-            <span class="dm-list-step">#${Number(it.step) + 1}</span>
+          return `<div class="dm-list-row${isCur ? ' is-current' : ''}" data-dm-jump="${st}" title="点击跳转到${stepLabel}（脚本行 #${st + 1}）">
+            <span class="dm-list-step">${stepLabel}</span>
             <span class="dm-list-text" title="${esc(it.text)}" style="color:${esc(it.color || '#f8fafc')}">${esc(it.text)}</span>
             <span class="dm-list-delay">+${delaySec}</span>
           </div>`;
@@ -924,8 +979,8 @@
         row.onclick = () => {
           const stepIdx = Number(row.dataset.dmJump);
           if (Number.isInteger(stepIdx)) {
-            window.ScenarioBridge?.player?.jumpTo?.(stepIdx);
-            scheduleStep(stepIdx);
+            const jumped = window.ScenarioBridge?.jumpToTrack?.(stepIdx);
+            if (!jumped) scheduleStep(stepIdx);
           }
         };
       });
@@ -990,13 +1045,37 @@
   async function initDanmaku() {
     const key = window.ScenarioBridge?.key;
     if (!key) return;
+    const isStandby = new URLSearchParams(location.search).has('standby');
+    if (isStandby && !isActivePlayerFrame()) {
+      await new Promise(resolve => {
+        const onAct = (e) => {
+          if (e.data?.type === 'activate' || isActivePlayerFrame()) {
+            window.removeEventListener('message', onAct);
+            window.removeEventListener('scenario-track-play', onTrack);
+            resolve();
+          }
+        };
+        const onTrack = () => onAct({ data: { type: 'activate' } });
+        window.addEventListener('message', onAct);
+        window.addEventListener('scenario-track-play', onTrack, { once: true });
+      });
+    }
     ensureStage();
+    buildStepToDialogueMap();
+    if (!stageResizeObserver && typeof ResizeObserver !== 'undefined') {
+      stageResizeObserver = new ResizeObserver(() => syncStageBounds());
+      stageResizeObserver.observe(document.body);
+    }
     mountTriggers();
     try {
       const res = await fetch('/api/danmaku?key=' + encodeURIComponent(key) + '&refresh=1', { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         ingestPayload(data);
+        const curStep = getCurrentActiveStep();
+        if (curStep >= 0 && byStep.has(curStep) && lastScheduledStep !== curStep) {
+          scheduleStep(curStep);
+        }
         if (data.canRefresh || data.resolving) {
           for (const waitMs of [2500, 6000]) {
             setTimeout(async () => {
@@ -1006,8 +1085,8 @@
                   const d2 = await r2.json();
                   if ((d2.items?.length || 0) > totalCount || (d2.sources?.length || 0) > sources.length) {
                     ingestPayload(d2);
-                    const curStep = window.ScenarioBridge?.player?._trackManager?._current;
-                    if (Number.isInteger(curStep) && byStep.has(curStep)) scheduleStep(curStep);
+                    const stepNow = getCurrentActiveStep();
+                    if (stepNow >= 0 && byStep.has(stepNow)) scheduleStep(stepNow);
                   }
                 }
               } catch {}
@@ -1018,17 +1097,28 @@
     } catch {}
   }
 
+  window.addEventListener('scenario-tracks-ready', () => {
+    buildStepToDialogueMap();
+    if (isPanelOpen() && activeTab === 'list') renderPanel();
+  });
   window.addEventListener('scenario-track-play', (e) => {
     const idx = e.detail?.index;
-    if (Number.isInteger(idx)) scheduleStep(idx);
+    const track = e.detail?.track;
+    if (!Number.isInteger(idx)) return;
+    const isDialogue = Boolean(track && (track.text || track.select));
+    if (isDialogue) lastDialogueStep = idx;
+    if (isDialogue || byStep.has(idx)) {
+      scheduleStep(idx);
+    }
   });
   window.addEventListener('scenario-pause', (e) => setPaused(Boolean(e.detail?.paused)));
-  window.addEventListener('scenario-jump', () => { clearTimers(); clearActiveNodes(); });
-  window.addEventListener('scenario-end', () => { clearTimers(); });
+  window.addEventListener('scenario-jump', () => { lastScheduledStep = -1; clearTimers(); clearActiveNodes(); });
+  window.addEventListener('scenario-end', () => { lastScheduledStep = -1; clearTimers(); });
   window.addEventListener('resize', syncStageBounds);
   window.addEventListener('pagehide', () => {
     clearTimers();
     clearActiveNodes();
+    try { stageResizeObserver?.disconnect(); } catch {}
     toolbarGroup?.remove();
     fsBtn?.remove();
     try { closePanel(); } catch {}

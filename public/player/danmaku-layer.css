@@ -516,6 +516,9 @@ dialog.dm-panel-dialog:not([open]) {
 .dm-list-row:hover {
   background: rgba(255, 255, 255, 0.06);
 }
+.dm-list-row.is-current {
+  background: rgba(0, 174, 236, 0.16);
+}
 .dm-list-step,
 .dm-list-delay {
   font-size: 11px;
