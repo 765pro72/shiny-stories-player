@@ -3474,3 +3474,12 @@ html[data-theme="dark"] .dock-new-badge {
   background: linear-gradient(135deg, #ffe29f, #f59e0b);
   color: #161108;
 }
+
+/* ── Skill-Guided Keyboard Focus Ring ── */
+:is(a, button, summary, [role="tab"], input, select):focus-visible {
+  outline: 2px solid #0ea5e9 !important;
+  outline-offset: 2px !important;
+}
+html[data-theme="dark"] :is(a, button, summary, [role="tab"], input, select):focus-visible {
+  outline-color: #38bdf8 !important;
+}

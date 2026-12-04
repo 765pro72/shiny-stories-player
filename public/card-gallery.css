@@ -107,6 +107,15 @@ html[data-theme="dark"] .card-thumb-stack .card-phase-pill{border-color:rgba(230
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+  max-width: 100%;
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .card-archive .collection-result-count {
+    max-width: 100%;
+    text-align: left;
+    white-space: normal;
+  }
 }
 .cg-comics-btn {
   padding: 6px 13px;

@@ -2475,4 +2475,33 @@ html[data-theme="dark"] #btnBranchInspector.has-branches {
   box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.28) !important;
 }
 
+/* ── Skill-Guided Accessibility & 320px Reflow Polish (Zero backdrop-filter) ── */
+@media (max-width: 640px) {
+  .site-header {
+    max-width: 100% !important;
+    overflow-x: hidden !important;
+  }
+  .site-header .site-nav {
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
+    flex-wrap: nowrap !important;
+  }
+  .site-header .site-nav::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+dialog:is(#viewer, #quotesDialog, #storyQueue) {
+  overscroll-behavior: contain;
+}
+
+body:not(.page-home) :is(a, button, summary, [role="tab"], input, select, textarea):focus-visible {
+  outline: 2px solid #0ea5e9 !important;
+  outline-offset: 2px !important;
+}
+html[data-theme="dark"] body:not(.page-home) :is(a, button, summary, [role="tab"], input, select, textarea):focus-visible {
+  outline-color: #38bdf8 !important;
+}
+
 

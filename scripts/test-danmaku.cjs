@@ -305,6 +305,99 @@ async function main() {
     srv.server.close();
     try { fs.rmSync(tmpSrvRoot, { recursive: true, force: true }); } catch {}
   }
+
+  // 4. Branch-aware alignment & multi-P branch auto-merge on real 3-choice script
+  const cacheDir = path.join(root, 'cache');
+  const branchScriptPath = path.join(cacheDir, 'json', 'produce_events', '100100102.json');
+  const branchScript = JSON.parse(fs.readFileSync(branchScriptPath, 'utf8'));
+  const bi = biliDanmaku.parseScriptBranches(branchScript);
+  assert.strictEqual(bi.hasBranches, true, '100100102.json should be detected as branching');
+  assert.strictEqual(bi.branches.length, 3, 'Expected 3 branches in 100100102.json');
+  assert(bi.preIndices.length > 0 && bi.postIndices.length > 0, 'Expected non-empty preIndices and postIndices');
+
+  const bSets = bi.branches.map(b => new Set(b.indices));
+  const tls = biliDanmaku.buildBranchTimelines(branchScript, [cacheDir]);
+  assert(tls.single.length === 3 && tls.replay && tls.all.totalSec > tls.single[0].totalSec, 'Branch timelines should build all/single/replay');
+
+  // 4a. All-branches single video (pre + b1 + b2 + b3 + post)
+  const midOf = (trList, idxSet) => {
+    const t = trList.find(x => idxSet.has(x.step));
+    return t ? ((t.start + t.end) / 2).toFixed(2) : '5.00';
+  };
+  const allXml = `<i xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+    <d p="${midOf(tls.all.tracks, bSets[0])},1,25,16777215,1700000000,0,a,1">ALL_B1</d>
+    <d p="${midOf(tls.all.tracks, bSets[1])},1,25,16777215,1700000000,0,a,2">ALL_B2</d>
+    <d p="${midOf(tls.all.tracks, bSets[2])},1,25,16777215,1700000000,0,a,3">ALL_B3</d>
+  </i>`;
+  const allRes = biliDanmaku.alignDanmakuForStory({
+    key: 'produce_events/100100102.json', script: branchScript, cacheRoots: [cacheDir],
+    bvid: 'BV1xx411c7mD', cid: 1, page: 1, duration: Math.round(tls.all.totalSec), xml: allXml
+  });
+  assert.strictEqual(allRes.sources[0].branchMode, 'all');
+  assert(bSets[0].has(allRes.items.find(x => x.text === 'ALL_B1').step));
+  assert(bSets[1].has(allRes.items.find(x => x.text === 'ALL_B2').step));
+  assert(bSets[2].has(allRes.items.find(x => x.text === 'ALL_B3').step));
+
+  // 4b. Single-branch video (only option 2): ZERO leakage into branch 1 or 3
+  const b2Mid = midOf(tls.single[1].tracks, bSets[1]);
+  const s2Xml = `<i>
+    <d p="3.20,1,25,16777215,1700000000,0,a,1">SINGLE_PRE</d>
+    <d p="${b2Mid},1,25,16777215,1700000000,0,a,2">SINGLE_B2</d>
+  </i>`;
+  const s2Res = biliDanmaku.alignDanmakuForStory({
+    key: 'produce_events/100100102.json', script: branchScript, cacheRoots: [cacheDir],
+    bvid: 'BV1xx411c7mD', cid: 2, page: 1, part: '选项2', duration: Math.round(tls.single[1].totalSec), xml: s2Xml
+  });
+  assert.strictEqual(s2Res.sources[0].branchMode, 'branch-2');
+  assert(bSets[1].has(s2Res.items.find(x => x.text === 'SINGLE_B2').step), 'Branch 2 danmaku should land on branch 2');
+  assert(!s2Res.items.some(x => bSets[0].has(x.step) || bSets[2].has(x.step)), 'Single-branch alignment must never leak into branch 1 or 3');
+
+  // 4c. 3x Full-replay single video: common prefix deduped & all 3 branches populated
+  const firstB3Start = tls.replay.tracks.findLast(x => bSets[2].has(x.step));
+  const repXml = `<i>
+    <d p="3.20,1,25,16777215,1700000000,0,a,1">REPLAY_PRE</d>
+    <d p="${((firstB3Start.start + firstB3Start.end) / 2).toFixed(2)},1,25,16777215,1700000000,0,a,2">REPLAY_B3</d>
+  </i>`;
+  const repRes = biliDanmaku.alignDanmakuForStory({
+    key: 'produce_events/100100102.json', script: branchScript, cacheRoots: [cacheDir],
+    bvid: 'BV1xx411c7mD', cid: 3, page: 1, duration: Math.round(tls.replay.totalSec), xml: repXml
+  });
+  assert.strictEqual(repRes.sources[0].branchMode, 'replay');
+  assert(bSets[2].has(repRes.items.find(x => x.text === 'REPLAY_B3').step));
+
+  // 4d. Multi-P 3-branch split auto-merge (P1=选项1, P2=选项2, P3=选项3)
+  const fakePages = [
+    { cid: 101, part: '选项1', duration: Math.round(tls.single[0].totalSec) },
+    { cid: 102, part: '选项2', duration: Math.round(tls.single[1].totalSec) },
+    { cid: 103, part: '选项3', duration: Math.round(tls.single[2].totalSec) }
+  ];
+  const mappedPages = biliDanmaku.detectBranchPages(fakePages, branchScript, [cacheDir], 1);
+  assert(mappedPages && mappedPages.length === 3, 'Expected detectBranchPages to map 3 branch pages');
+  const mpRes = biliDanmaku.alignMultiPageBranches({
+    key: 'produce_events/100100102.json',
+    script: branchScript,
+    cacheRoots: [cacheDir],
+    bvid: 'BV1mp411c7mD',
+    title: '真乃三分支测试',
+    mappedPages,
+    xmlByCid: {
+      101: `<i><d p="3.20,1,25,16777215,1700000000,0,a,1">COMMON_HI</d><d p="${midOf(tls.single[0].tracks, bSets[0])},1,25,16777215,1700000000,0,a,2">MP_B1</d></i>`,
+      102: `<i><d p="3.20,1,25,16777215,1700000000,0,a,3">COMMON_HI</d><d p="${midOf(tls.single[1].tracks, bSets[1])},1,25,16777215,1700000000,0,a,4">MP_B2</d></i>`,
+      103: `<i><d p="${midOf(tls.single[2].tracks, bSets[2])},1,25,16777215,1700000000,0,a,5">MP_B3</d></i>`
+    }
+  });
+  assert.strictEqual(mpRes.sources.length, 3, 'Merged multi-P payload should track all 3 branch pages');
+  assert.strictEqual(mpRes.items.filter(x => x.text === 'COMMON_HI').length, 1, 'Common prefix danmaku across P1/P2 should deduplicate');
+  assert(bSets[0].has(mpRes.items.find(x => x.text === 'MP_B1').step));
+  assert(bSets[1].has(mpRes.items.find(x => x.text === 'MP_B2').step));
+  assert(bSets[2].has(mpRes.items.find(x => x.text === 'MP_B3').step));
+  console.log('PASS branch-aware danmaku alignment & multi-P 3-branch auto-merge:', {
+    branches: bi.branches.length,
+    allMode: allRes.sources[0].branchMode,
+    singleMode: s2Res.sources[0].branchMode,
+    replayMode: repRes.sources[0].branchMode,
+    multiPageSources: mpRes.sources.length
+  });
 }
 
 main().catch(e => { console.error(e); process.exit(1); });

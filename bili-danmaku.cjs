@@ -59,30 +59,178 @@ function resolveVoiceDuration(voiceKey, cacheRoots) {
   return 0;
 }
 
-function buildAutoPlayTimeline(script, cacheRoots = []) {
+function computeRowDuration(row, cacheRoots = []) {
+  if (!row || typeof row !== 'object') return 0;
+  let dur = 0;
+  if (row.voice) {
+    const vDur = resolveVoiceDuration(row.voice, cacheRoots);
+    dur = (vDur > 0 ? vDur : 2.5) + 0.85;
+  } else if (row.text) {
+    const chars = String(row.text).replace(/\\n|\r\n|\r|\s/g, '').length;
+    dur = Math.max(1.5, 0.8 + chars * 0.08);
+  }
+  if (row.waitTime) dur += Number(row.waitTime) / 1000;
+  if (dur === 0 && (row.bg || row.bgEffect)) dur += 0.6;
+  return dur;
+}
+
+function buildTimelineForIndices(script, indices, cacheRoots = []) {
   let t = 3.0;
   const tracks = [];
-  if (!Array.isArray(script)) return { totalSec: t, tracks };
-  for (let i = 0; i < script.length; i++) {
-    const row = script[i];
+  if (!Array.isArray(script) || !Array.isArray(indices)) return { totalSec: t, tracks };
+  for (const idx of indices) {
+    if (idx === null) {
+      t += 3.0;
+      continue;
+    }
+    const row = script[idx];
     if (!row || typeof row !== 'object') continue;
     const start = t;
-    let dur = 0;
-    if (row.voice) {
-      const vDur = resolveVoiceDuration(row.voice, cacheRoots);
-      dur = (vDur > 0 ? vDur : 2.5) + 0.85;
-    } else if (row.text) {
-      const chars = String(row.text).replace(/\\n|\r\n|\r|\s/g, '').length;
-      dur = Math.max(1.5, 0.8 + chars * 0.08);
-    }
-    if (row.waitTime) dur += Number(row.waitTime) / 1000;
-    if (dur === 0 && (row.bg || row.bgEffect)) dur += 0.6;
+    const dur = computeRowDuration(row, cacheRoots);
     t += dur;
     if (row.text) {
-      tracks.push({ step: i, start, end: t });
+      tracks.push({ step: idx, start, end: t });
     }
   }
   return { totalSec: t, tracks };
+}
+
+function buildAutoPlayTimeline(script, cacheRoots = []) {
+  if (!Array.isArray(script)) return { totalSec: 3.0, tracks: [] };
+  const indices = [];
+  for (let i = 0; i < script.length; i++) indices.push(i);
+  return buildTimelineForIndices(script, indices, cacheRoots);
+}
+
+function parseScriptBranches(script) {
+  if (!Array.isArray(script) || !script.length) {
+    return { hasBranches: false, preIndices: [], branches: [], postIndices: [] };
+  }
+  const labelToIdx = new Map();
+  for (let i = 0; i < script.length; i++) {
+    const lb = script[i]?.label;
+    if (lb !== undefined && lb !== null && lb !== '') {
+      const k = String(lb);
+      if (!labelToIdx.has(k)) labelToIdx.set(k, i);
+    }
+  }
+
+  let selectStart = -1;
+  const opts = [];
+  for (let i = 0; i < script.length; i++) {
+    if (script[i]?.select) {
+      if (selectStart < 0) selectStart = i;
+      opts.push({ index: i, text: String(script[i].select || ''), nextLabel: script[i].nextLabel != null ? String(script[i].nextLabel) : '' });
+    } else if (selectStart >= 0) {
+      break;
+    }
+  }
+  if (opts.length < 2) {
+    return {
+      hasBranches: false,
+      preIndices: script.map((_, idx) => idx),
+      branches: [],
+      postIndices: []
+    };
+  }
+
+  const preIndices = [];
+  for (let i = 0; i < selectStart; i++) preIndices.push(i);
+
+  const siblingLabels = new Set(opts.map(o => o.nextLabel).filter(Boolean));
+  let mergeLabel = '';
+  const used = new Set(preIndices);
+  for (const o of opts) used.add(o.index);
+
+  const branches = opts.map((opt, optIdx) => {
+    const indices = [];
+    const destIdx = opt.nextLabel ? labelToIdx.get(opt.nextLabel) : undefined;
+    if (Number.isInteger(destIdx)) {
+      for (let k = destIdx; k < script.length; k++) {
+        const node = script[k];
+        if (!node) continue;
+        const lb = node.label != null ? String(node.label) : '';
+        if (k > destIdx && lb && siblingLabels.has(lb)) break;
+        if (mergeLabel && lb === mergeLabel) break;
+        if (node.nextLabel != null && String(node.nextLabel) !== '' && !siblingLabels.has(String(node.nextLabel))) {
+          mergeLabel = String(node.nextLabel);
+          if (node.text || node.voice) {
+            indices.push(k);
+            used.add(k);
+          }
+          break;
+        }
+        indices.push(k);
+        used.add(k);
+      }
+    }
+    return { branchIndex: optIdx, text: opt.text, label: opt.nextLabel, indices };
+  });
+
+  const postIndices = [];
+  if (mergeLabel && labelToIdx.has(mergeLabel)) {
+    const mergeIdx = labelToIdx.get(mergeLabel);
+    for (let k = mergeIdx; k < script.length; k++) {
+      if (!used.has(k)) postIndices.push(k);
+    }
+  }
+
+  return {
+    hasBranches: branches.filter(b => b.indices.length > 0).length >= 2,
+    preIndices,
+    branches,
+    postIndices
+  };
+}
+
+function detectBranchHintFromPart(partName, branches = []) {
+  const s = String(partName || '').trim();
+  if (!s) return -1;
+  const cnMap = { '一': 1, '二': 2, '三': 3, '四': 4, '五': 5 };
+  const mNum = s.match(/(?:选项|選項|分支|路线|路線|选择|選擇|分支选项)\s*([1-9一二三四五])/i);
+  if (mNum) {
+    const n = /^\d+$/.test(mNum[1]) ? Number(mNum[1]) : (cnMap[mNum[1]] || 0);
+    if (n >= 1 && (!branches.length || n <= branches.length)) return n - 1;
+  }
+  const mPos = s.match(/(?:^|[\s\-_·：:P\d])([上中下])(?=$|[\s\-_·：:选项選項分支])/);
+  if (mPos && (!branches.length || branches.length === 3)) {
+    return mPos[1] === '上' ? 0 : mPos[1] === '中' ? 1 : 2;
+  }
+  if (/\bperfect\b|完美/i.test(s)) return 0;
+  if (/\bgood\b|良好/i.test(s) && (!branches.length || branches.length >= 2)) return 1;
+  if (/\bnormal\b|普通/i.test(s) && (!branches.length || branches.length >= 3)) return 2;
+
+  const ns = normMatchTitle(s);
+  if (ns.length >= 4 && Array.isArray(branches)) {
+    for (let i = 0; i < branches.length; i++) {
+      const bt = normMatchTitle(branches[i]?.text || '');
+      if (bt.length >= 4 && ns.includes(bt)) return i;
+    }
+  }
+  return -1;
+}
+
+function buildBranchTimelines(script, cacheRoots = []) {
+  const branchInfo = parseScriptBranches(script);
+  if (!branchInfo.hasBranches) {
+    return {
+      branchInfo,
+      all: buildAutoPlayTimeline(script, cacheRoots),
+      single: [],
+      replay: null
+    };
+  }
+  const { preIndices, branches, postIndices } = branchInfo;
+  const allIndices = [...preIndices, ...branches.flatMap(b => b.indices), ...postIndices];
+  const all = buildTimelineForIndices(script, allIndices, cacheRoots);
+  const single = branches.map(b => buildTimelineForIndices(script, [...preIndices, ...b.indices, ...postIndices], cacheRoots));
+  const replayIndices = [];
+  for (let i = 0; i < branches.length; i++) {
+    if (i > 0) replayIndices.push(null);
+    replayIndices.push(...preIndices, ...branches[i].indices, ...postIndices);
+  }
+  const replay = buildTimelineForIndices(script, replayIndices, cacheRoots);
+  return { branchInfo, all, single, replay };
 }
 
 function parseBvidInput(input) {
@@ -250,8 +398,61 @@ function dedupeDanmakuItems(items) {
   return out;
 }
 
-function alignDanmakuForStory({ key, script, cacheRoots = [], bvid, cid, page = 1, title = '', part = '', duration = 0, xml = '' }) {
-  const { totalSec, tracks } = buildAutoPlayTimeline(script, cacheRoots);
+function alignDanmakuForStory({ key, script, cacheRoots = [], bvid, cid, page = 1, title = '', part = '', duration = 0, xml = '', branchMode = 'auto' }) {
+  const { branchInfo, all, single, replay } = buildBranchTimelines(script, cacheRoots);
+  const hintName = part || title;
+  const rawDur = Number(duration) > 0 ? Number(duration) : all.totalSec;
+  let chosenTl = all;
+  let resolvedMode = branchInfo.hasBranches ? 'all' : 'linear';
+
+  if (branchInfo.hasBranches) {
+    const req = String(branchMode || 'auto').toLowerCase();
+    const bm = req.match(/^branch-(\d+)$/);
+    if (bm) {
+      const idx = Math.max(0, Math.min(single.length - 1, Number(bm[1]) - 1));
+      if (single[idx]) {
+        chosenTl = single[idx];
+        resolvedMode = `branch-${idx + 1}`;
+      }
+    } else if (req === 'replay' && replay) {
+      chosenTl = replay;
+      resolvedMode = 'replay';
+    } else if (req === 'all') {
+      chosenTl = all;
+      resolvedMode = 'all';
+    } else {
+      const hintIdx = detectBranchHintFromPart(hintName, branchInfo.branches);
+      if (hintIdx >= 0 && single[hintIdx]) {
+        const hintRatio = single[hintIdx].totalSec / Math.max(1, rawDur);
+        if (hintRatio >= 0.62 && hintRatio <= 1.48) {
+          chosenTl = single[hintIdx];
+          resolvedMode = `branch-${hintIdx + 1}`;
+        }
+      }
+      if (resolvedMode === 'all' && Number(duration) > 0) {
+        const distAll = Math.abs(all.totalSec / rawDur - 1);
+        const distReplay = replay ? Math.abs(replay.totalSec / rawDur - 1) : Infinity;
+        let bestSingleIdx = -1;
+        let bestSingleDist = Infinity;
+        for (let i = 0; i < single.length; i++) {
+          const d = Math.abs(single[i].totalSec / rawDur - 1);
+          if (d < bestSingleDist) {
+            bestSingleDist = d;
+            bestSingleIdx = i;
+          }
+        }
+        if (distReplay < distAll - 0.12 && distReplay <= 0.28 && distReplay <= bestSingleDist) {
+          chosenTl = replay;
+          resolvedMode = 'replay';
+        } else if (bestSingleIdx >= 0 && bestSingleDist < distAll - 0.10 && bestSingleDist <= 0.30) {
+          chosenTl = single[bestSingleIdx];
+          resolvedMode = `branch-${bestSingleIdx + 1}`;
+        }
+      }
+    }
+  }
+
+  const { totalSec, tracks } = chosenTl;
   const videoDur = Number(duration) > 0 ? Number(duration) : totalSec;
   const scale = totalSec > 0 ? (videoDur / totalSec) : 1;
   const ratio = videoDur > 0 ? (totalSec / videoDur) : 1;
@@ -292,6 +493,7 @@ function alignDanmakuForStory({ key, script, cacheRoots = [], bvid, cid, page = 
       page,
       title,
       part,
+      branchMode: resolvedMode,
       duration: Math.round(videoDur),
       simDuration: Number(totalSec.toFixed(1)),
       ratio: Number(ratio.toFixed(3)),
@@ -301,6 +503,68 @@ function alignDanmakuForStory({ key, script, cacheRoots = [], bvid, cid, page = 
     }],
     items: deduped
   };
+}
+
+function detectBranchPages(pages, script, cacheRoots = [], siblingsCount = 1) {
+  if (!Array.isArray(pages) || pages.length < 2) return null;
+  const { branchInfo, all, single } = buildBranchTimelines(script, cacheRoots);
+  if (!branchInfo.hasBranches || single.length < 2) return null;
+
+  const hinted = pages.map((pg, idx) => ({
+    pageIndex: idx,
+    pageNum: idx + 1,
+    pg,
+    branchIndex: detectBranchHintFromPart(pg.part || '', branchInfo.branches)
+  })).filter(x => x.branchIndex >= 0);
+
+  const distinctBranches = new Set(hinted.map(x => x.branchIndex));
+  if (distinctBranches.size >= 2) {
+    return hinted.map(x => ({ ...x, branchMode: `branch-${x.branchIndex + 1}` }));
+  }
+
+  const hasEpMarkers = pages.some(p => /序章|终章|終章|第\s*\d+\s*[话話]/i.test(p.part || ''));
+  if (!hasEpMarkers && pages.length === single.length && siblingsCount <= 1) {
+    const allFitSingle = pages.every((pg, idx) => {
+      const dur = Number(pg.duration) || 0;
+      if (dur <= 0) return false;
+      const distSingle = Math.abs(single[idx].totalSec / dur - 1);
+      const distAll = Math.abs(all.totalSec / dur - 1);
+      return distSingle <= 0.35 && distSingle < distAll;
+    });
+    if (allFitSingle) {
+      return pages.map((pg, idx) => ({
+        pageIndex: idx,
+        pageNum: idx + 1,
+        pg,
+        branchIndex: idx,
+        branchMode: `branch-${idx + 1}`
+      }));
+    }
+  }
+  return null;
+}
+
+function alignMultiPageBranches({ key, script, cacheRoots = [], bvid, title = '', mappedPages = [], xmlByCid = {} }) {
+  let merged = null;
+  for (const mp of mappedPages) {
+    const pg = mp.pg;
+    const xml = xmlByCid[pg.cid] ?? xmlByCid[String(pg.cid)] ?? '';
+    const aligned = alignDanmakuForStory({
+      key,
+      script,
+      cacheRoots,
+      bvid,
+      cid: pg.cid,
+      page: mp.pageNum,
+      title,
+      part: pg.part || '',
+      duration: pg.duration,
+      xml,
+      branchMode: mp.branchMode
+    });
+    merged = merged ? mergeDanmakuPayloads(merged, aligned) : aligned;
+  }
+  return merged;
 }
 
 function mergeDanmakuPayloads(existing, incoming) {
@@ -475,7 +739,8 @@ async function refreshStoryDanmaku({
       title,
       part,
       duration,
-      xml
+      xml,
+      branchMode: src.branchMode || 'auto'
     });
     merged = merged ? mergeDanmakuPayloads(merged, aligned) : aligned;
   }
@@ -1018,6 +1283,7 @@ async function selectStoryDanmakuSource({
   bvid,
   page = 0,
   mode = 'replace',
+  branchMode = 'auto',
   save = true,
   catalog = [],
   cacheRoots = [],
@@ -1056,49 +1322,90 @@ async function selectStoryDanmakuSource({
     : (/[?&]p=(\d+)/i.test(rawInput) ? parsed.page : 0);
 
   let chosenIdx = 0;
-  if (explicitPage > 0) {
-    chosenIdx = Math.min(pages.length - 1, Math.max(0, explicitPage - 1));
-  } else if (pages.length > 1) {
-    const ntTitle = normMatchTitle(storyMeta?.title || '');
-    chosenIdx = pages.findIndex(p => ntTitle.length >= 3 && normMatchTitle(p.part || '').includes(ntTitle));
-    if (chosenIdx < 0) {
-      chosenIdx = pages.findIndex((p, idx) => parseEpisodeOrder(p.part, idx, siblings.length || pages.length) === myIndex);
-      if (chosenIdx < 0 && myIndex < pages.length) chosenIdx = myIndex;
-    }
-    if (chosenIdx < 0 || chosenIdx >= pages.length) chosenIdx = 0;
-  }
-
-  const pg = pages[chosenIdx];
-  const xml = await fetchBiliDanmakuXml(pg.cid);
   let aligned = null;
+  let recordedSources = null;
+  const branchPages = (pages.length > 1 && explicitPage === 0 && branchMode === 'auto')
+    ? detectBranchPages(pages, script, cacheRoots, siblings.length)
+    : null;
 
-  // For single-P multi-episode full videos when user didn't force a page, check best concatenated split
-  if (pages.length === 1 && explicitPage === 0 && siblings.length > 1) {
-    const singleTl = buildAutoPlayTimeline(script, cacheRoots);
-    const singleRatio = pg.duration > 0 ? (singleTl.totalSec / pg.duration) : 1;
-    if (singleRatio < 0.72) {
-      const bestConcat = await selectBestSinglePConcat({
-        key, storyMeta, catalog, script, getScript, cacheRoots, bvid: parsed.bvid, cid: pg.cid, page: 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml
-      });
-      if (bestConcat && bestConcat.byKey.has(key)) {
-        aligned = bestConcat.byKey.get(key);
-      }
+  if (branchPages && branchPages.length >= 2) {
+    const xmlByCid = {};
+    for (const mp of branchPages) {
+      xmlByCid[mp.pg.cid] = await fetchBiliDanmakuXml(mp.pg.cid);
     }
-  }
-
-  if (!aligned) {
-    aligned = alignDanmakuForStory({
+    aligned = alignMultiPageBranches({
       key,
       script,
       cacheRoots,
+      bvid: parsed.bvid,
+      title: view.title || '',
+      mappedPages: branchPages,
+      xmlByCid
+    });
+    chosenIdx = branchPages[0].pageIndex;
+    recordedSources = branchPages.map(mp => ({
+      bvid: parsed.bvid,
+      cid: mp.pg.cid,
+      page: mp.pageNum,
+      title: view.title || '',
+      part: mp.pg.part || '',
+      duration: mp.pg.duration,
+      branchMode: mp.branchMode
+    }));
+  } else {
+    if (explicitPage > 0) {
+      chosenIdx = Math.min(pages.length - 1, Math.max(0, explicitPage - 1));
+    } else if (pages.length > 1) {
+      const ntTitle = normMatchTitle(storyMeta?.title || '');
+      chosenIdx = pages.findIndex(p => ntTitle.length >= 3 && normMatchTitle(p.part || '').includes(ntTitle));
+      if (chosenIdx < 0) {
+        chosenIdx = pages.findIndex((p, idx) => parseEpisodeOrder(p.part, idx, siblings.length || pages.length) === myIndex);
+        if (chosenIdx < 0 && myIndex < pages.length) chosenIdx = myIndex;
+      }
+      if (chosenIdx < 0 || chosenIdx >= pages.length) chosenIdx = 0;
+    }
+
+    const pg = pages[chosenIdx];
+    const xml = await fetchBiliDanmakuXml(pg.cid);
+
+    // For single-P multi-episode full videos when user didn't force a page, check best concatenated split
+    if (pages.length === 1 && explicitPage === 0 && siblings.length > 1 && branchMode === 'auto') {
+      const singleTl = buildAutoPlayTimeline(script, cacheRoots);
+      const singleRatio = pg.duration > 0 ? (singleTl.totalSec / pg.duration) : 1;
+      if (singleRatio < 0.72) {
+        const bestConcat = await selectBestSinglePConcat({
+          key, storyMeta, catalog, script, getScript, cacheRoots, bvid: parsed.bvid, cid: pg.cid, page: 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml
+        });
+        if (bestConcat && bestConcat.byKey.has(key)) {
+          aligned = bestConcat.byKey.get(key);
+        }
+      }
+    }
+
+    if (!aligned) {
+      aligned = alignDanmakuForStory({
+        key,
+        script,
+        cacheRoots,
+        bvid: parsed.bvid,
+        cid: pg.cid,
+        page: chosenIdx + 1,
+        title: view.title || '',
+        part: pg.part || '',
+        duration: pg.duration,
+        xml,
+        branchMode
+      });
+    }
+    recordedSources = [{
       bvid: parsed.bvid,
       cid: pg.cid,
       page: chosenIdx + 1,
       title: view.title || '',
       part: pg.part || '',
       duration: pg.duration,
-      xml
-    });
+      branchMode: aligned?.sources?.[0]?.branchMode || branchMode
+    }];
   }
 
   const cleanMode = mode === 'merge' ? 'merge' : 'replace';
@@ -1109,20 +1416,14 @@ async function selectStoryDanmakuSource({
     writeStoryDanmaku(key, userDanmakuDir, finalPayload);
     const userMapFile = path.join(userDanmakuDir, 'source-map.json');
     const curMap = readSourceMap([userMapFile]);
-    const newSrc = {
-      bvid: parsed.bvid,
-      cid: pg.cid,
-      page: chosenIdx + 1,
-      title: view.title || '',
-      part: pg.part || '',
-      duration: pg.duration
-    };
     if (cleanMode === 'replace') {
-      curMap[key] = [newSrc];
+      curMap[key] = recordedSources;
     } else {
       const prevArr = curMap[key] || [];
       const dedup = new Map(prevArr.map(s => [`${s.bvid}:${s.cid || s.page || 1}`, s]));
-      dedup.set(`${parsed.bvid}:${pg.cid}`, newSrc);
+      for (const ns of recordedSources) {
+        dedup.set(`${ns.bvid}:${ns.cid}`, ns);
+      }
       curMap[key] = [...dedup.values()];
     }
     writeSourceMap(userMapFile, curMap);
@@ -1240,6 +1541,34 @@ async function resolveAndAlignStoryDanmaku({
   };
 
   if (pages.length > 1) {
+    const script = await getScript(key);
+    if (!Array.isArray(script) || !script.length) return { resolved: false, missingScript: true, payload: existing };
+    const branchPages = detectBranchPages(pages, script, cacheRoots, siblings.length);
+    if (branchPages && branchPages.length >= 2) {
+      const xmlByCid = {};
+      for (const mp of branchPages) {
+        xmlByCid[mp.pg.cid] = await fetchBiliDanmakuXml(mp.pg.cid);
+      }
+      const aligned = alignMultiPageBranches({
+        key,
+        script,
+        cacheRoots,
+        bvid: candidateBv,
+        title: view.title || '',
+        mappedPages: branchPages,
+        xmlByCid
+      });
+      const merged = existing ? mergeDanmakuPayloads(existing, aligned) : aligned;
+      if (userDanmakuDir) {
+        writeStoryDanmaku(key, userDanmakuDir, merged);
+        for (const mp of branchPages) {
+          recordSource(key, { ...mp.pg, branchMode: mp.branchMode }, mp.pageNum);
+        }
+        writeSourceMap(userMapFile, curUserMap);
+      }
+      return { resolved: true, added: aligned.items.length, total: merged.items.length, payload: merged };
+    }
+
     const ntTitle = normMatchTitle(storyMeta?.title || '');
     let chosenIdx = pages.findIndex(p => ntTitle.length >= 3 && normMatchTitle(p.part || '').includes(ntTitle));
     if (chosenIdx < 0) {
@@ -1249,11 +1578,9 @@ async function resolveAndAlignStoryDanmaku({
     }
     if (chosenIdx < 0 || chosenIdx >= pages.length) chosenIdx = 0;
     const pg = pages[chosenIdx];
-    const script = await getScript(key);
-    if (!Array.isArray(script) || !script.length) return { resolved: false, missingScript: true, payload: existing };
     const xml = await fetchBiliDanmakuXml(pg.cid);
     const aligned = alignDanmakuForStory({
-      key, script, cacheRoots, bvid: candidateBv, cid: pg.cid, page: chosenIdx + 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml
+      key, script, cacheRoots, bvid: candidateBv, cid: pg.cid, page: chosenIdx + 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml, branchMode: 'auto'
     });
     const merged = existing ? mergeDanmakuPayloads(existing, aligned) : aligned;
     if (userDanmakuDir) {
@@ -1319,6 +1646,11 @@ module.exports = {
   getM4aDuration,
   resolveVoiceDuration,
   buildAutoPlayTimeline,
+  parseScriptBranches,
+  detectBranchHintFromPart,
+  buildBranchTimelines,
+  detectBranchPages,
+  alignMultiPageBranches,
   parseBvidInput,
   fetchBiliView,
   fetchBiliMedialist,

@@ -65,6 +65,7 @@
   let activeTab = 'settings'; // 'settings' | 'list' | 'sources'
   let listQuery = '';
   let listLimit = 250;
+  let selectedBranchMode = 'auto';
   let statusMsg = '';
   let candidates = [];
   let candLoadedForKey = '';
@@ -490,7 +491,7 @@
       const r = await fetch('/api/danmaku/select', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: curKey, bvid, page: Number(page) || 0, mode: mode === 'merge' ? 'merge' : 'replace', save: true })
+        body: JSON.stringify({ key: curKey, bvid, page: Number(page) || 0, mode: mode === 'merge' ? 'merge' : 'replace', branchMode: selectedBranchMode, save: true })
       });
       const j = await r.json();
       if (!j.ok) throw Error(j.error || '操作失败');
@@ -634,7 +635,7 @@
           const delaySec = ((Number(it.delayMs) || 0) / 1000).toFixed(1) + 's';
           return `<div class="dm-list-row" data-dm-jump="${Number(it.step)}">
             <span class="dm-list-step">#${Number(it.step) + 1}</span>
-            <span class="dm-list-text" style="color:${esc(it.color || '#f8fafc')}">${esc(it.text)}</span>
+            <span class="dm-list-text" title="${esc(it.text)}" style="color:${esc(it.color || '#f8fafc')}">${esc(it.text)}</span>
             <span class="dm-list-delay">+${delaySec}</span>
           </div>`;
         }).join('')
@@ -660,9 +661,20 @@
     `;
   }
 
+  function branchModeLabel(bm) {
+    if (!bm || bm === 'linear') return '';
+    if (bm === 'all') return '三分支合一';
+    if (bm === 'replay') return '三遍重播';
+    const m = String(bm).match(/^branch-(\d+)$/);
+    return m ? `分支${m[1]}` : String(bm);
+  }
+
   function renderSourcesTab() {
     const srcHtml = sources.length
-      ? sources.map(s => `<div>当前：<a href="https://www.bilibili.com/video/${esc(s.bvid)}?p=${Number(s.page) || 1}" target="_blank" rel="noopener">${esc(s.bvid)} P${Number(s.page) || 1}</a> · ${esc(s.part || s.title || '')}（${s.count || 0} 条 · ${esc(s.confidence || 'ok')}）</div>`).join('')
+      ? sources.map(s => {
+          const bmTxt = branchModeLabel(s.branchMode);
+          return `<div>当前：<a href="https://www.bilibili.com/video/${esc(s.bvid)}?p=${Number(s.page) || 1}" target="_blank" rel="noopener">${esc(s.bvid)} P${Number(s.page) || 1}</a> · ${esc(s.part || s.title || '')}（${s.count || 0} 条${bmTxt ? ' · ' + esc(bmTxt) : ''}）</div>`;
+        }).join('')
       : '<div>暂无已关联弹幕，可搜索 B站视频或粘贴 BV 号导入。</div>';
 
     const originLabel = { active: '当前使用', guide: '攻略收录', search: 'B站搜索' };
@@ -706,6 +718,16 @@
       <div class="dm-search-row">
         <input type="text" id="dmSearchInput" value="${esc(candQuery)}" placeholder="搜索 B站视频（如：闪耀色彩 浅仓透）">
         <button type="button" id="dmSearchBtn">搜 B站</button>
+      </div>
+      <div style="margin-bottom:8px;">
+        <select id="dmBranchMode" class="dm-page-select" aria-label="分支对齐模式">
+          <option value="auto" ${selectedBranchMode === 'auto' ? 'selected' : ''}>分支对齐：自动识别（推荐）</option>
+          <option value="all" ${selectedBranchMode === 'all' ? 'selected' : ''}>分支对齐：三分支合一剪辑</option>
+          <option value="replay" ${selectedBranchMode === 'replay' ? 'selected' : ''}>分支对齐：三遍完整重播</option>
+          <option value="branch-1" ${selectedBranchMode === 'branch-1' ? 'selected' : ''}>分支对齐：仅对齐 分支1</option>
+          <option value="branch-2" ${selectedBranchMode === 'branch-2' ? 'selected' : ''}>分支对齐：仅对齐 分支2</option>
+          <option value="branch-3" ${selectedBranchMode === 'branch-3' ? 'selected' : ''}>分支对齐：仅对齐 分支3</option>
+        </select>
       </div>
       <div class="dm-cand-list">${candHtml}</div>
       <div class="dm-import-box">
@@ -909,6 +931,8 @@
       });
     } else if (activeTab === 'sources') {
       host.querySelector('#dmRefreshBtnSrc')?.addEventListener('click', triggerRefresh);
+      const bmSel = host.querySelector('#dmBranchMode');
+      if (bmSel) bmSel.onchange = () => { selectedBranchMode = bmSel.value; };
       const searchInput = host.querySelector('#dmSearchInput');
       host.querySelector('#dmSearchBtn').onclick = () => loadCandidates(searchInput.value);
       searchInput.onkeydown = (e) => { if (e.key === 'Enter') loadCandidates(searchInput.value); };

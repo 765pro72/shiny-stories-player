@@ -254,6 +254,7 @@ dialog.dm-panel-dialog:not([open]) {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 10px 12px 12px;
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
@@ -443,7 +444,7 @@ dialog.dm-panel-dialog:not([open]) {
 }
 .dm-words-empty {
   font-size: 11px;
-  color: #6b7280;
+  color: #9ca3af;
 }
 .dm-settings-foot {
   display: flex;
@@ -499,12 +500,13 @@ dialog.dm-panel-dialog:not([open]) {
 }
 .dm-list-header {
   font-size: 11px;
-  color: #6b7280;
+  color: #9ca3af;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 .dm-list-body {
   max-height: 310px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .dm-list-row {
   font-size: 11.5px;
@@ -583,6 +585,7 @@ dialog.dm-panel-dialog:not([open]) {
 .dm-cand-list {
   max-height: 220px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -718,5 +721,24 @@ dialog.dm-panel-dialog:not([open]) {
   }
   .dm-slider-row input[type="range"] {
     height: 18px;
+  }
+}
+
+.dm-panel :is(button, input, select, a):focus-visible,
+.dm-toolbar-toggle:focus-visible,
+.dm-toolbar-btn:focus-visible,
+.dm-fs-btn:focus-visible,
+.dm-standalone-trigger:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+.dm-switch input:focus-visible + .dm-switch-track {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dm-switch-track,
+  .dm-switch-track::after {
+    transition: none;
   }
 }
