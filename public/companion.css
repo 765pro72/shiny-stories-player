@@ -389,6 +389,14 @@ body.show-controls .cmp-topbar {
   line-height: 1.55;
   color: #f8fafc;
   min-height: 36px;
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  word-break: break-word;
+  white-space: pre-wrap;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.4) transparent;
 }
 
 .cmp-bubble-foot {

@@ -1102,7 +1102,8 @@ function alignConcatenatedDanmaku({ episodes, cacheRoots = [], dataRoots = [], b
   const rawList = parseDanmakuXml(xml);
   const byKey = new Map();
 
-  for (const seg of segments) {
+  for (let segIdx = 0; segIdx < segments.length; segIdx++) {
+    const seg = segments[segIdx];
     const winStart = seg.segStart * scale;
     const winEnd = seg.segEnd * scale;
     let resolvedOrderStr = '';
@@ -1169,6 +1170,7 @@ function alignConcatenatedDanmaku({ episodes, cacheRoots = [], dataRoots = [], b
         ratio: Number(ratio.toFixed(3)),
         confidence,
         splitEpisodes: segments.length,
+        splitIndex: segIdx + 1,
         count: deduped.length,
         fetchedAt: new Date().toISOString()
       }],
@@ -1367,11 +1369,12 @@ function getCandidateConcatSequences(storyMeta, catalog) {
   return seqs;
 }
 
-async function selectBestSinglePConcat({ key, storyMeta, catalog, script, getScript, cacheRoots, dataRoots = [], branchOrderByKey = {}, bvid, cid, page, title, part, duration, xml }) {
+async function selectBestSinglePConcat({ key, storyMeta, catalog, script, getScript, cacheRoots, dataRoots = [], branchOrderByKey = {}, concatSegment = 0, bvid, cid, page, title, part, duration, xml }) {
   const seqs = getCandidateConcatSequences(storyMeta, catalog);
   const scriptCache = new Map([[key, script]]);
   let best = null;
   let bestDist = Infinity;
+  const segOverride = Math.max(0, Math.round(Number(concatSegment) || 0));
 
   for (const seq of seqs) {
     const episodes = [];
@@ -1384,6 +1387,13 @@ async function selectBestSinglePConcat({ key, storyMeta, catalog, script, getScr
       if (Array.isArray(sc) && sc.length) episodes.push({ key: sib.key, script: sc });
     }
     if (episodes.length <= 1 || !episodes.some(e => e.key === key)) continue;
+    if (segOverride >= 1 && segOverride <= episodes.length) {
+      const curPos = episodes.findIndex(e => e.key === key);
+      if (curPos >= 0 && curPos !== segOverride - 1) {
+        const [item] = episodes.splice(curPos, 1);
+        episodes.splice(segOverride - 1, 0, item);
+      }
+    }
     const concat = alignConcatenatedDanmaku({
       episodes, cacheRoots, dataRoots, branchOrderByKey, bvid, cid, page, title, part, duration, xml
     });
@@ -1560,6 +1570,7 @@ async function selectStoryDanmakuSource({
   mode = 'replace',
   branchMode = 'auto',
   branchOrder = null,
+  concatSegment = 0,
   save = true,
   catalog = [],
   cacheRoots = [],
@@ -1644,14 +1655,16 @@ async function selectStoryDanmakuSource({
 
     const pg = pages[chosenIdx];
     const xml = await fetchBiliDanmakuXml(pg.cid);
+    let bestConcat = null;
+    const segOverride = Math.max(0, Math.round(Number(concatSegment) || 0));
 
-    // For single-P multi-episode full videos when user didn't force a page, check best concatenated split
-    if (pages.length === 1 && explicitPage === 0 && siblings.length > 1 && branchMode === 'auto') {
+    // For single-P multi-episode full videos when user didn't force a page (or picked a concat segment), check best concatenated split
+    if (pages.length === 1 && (explicitPage === 0 || segOverride > 0) && siblings.length > 1 && branchMode === 'auto') {
       const singleTl = buildAutoPlayTimeline(script, cacheRoots);
       const singleRatio = pg.duration > 0 ? (singleTl.totalSec / pg.duration) : 1;
       if (singleRatio < 0.72) {
-        const bestConcat = await selectBestSinglePConcat({
-          key, storyMeta, catalog, script, getScript, cacheRoots, dataRoots, branchOrderByKey: branchOrder ? { [key]: branchOrder } : {}, bvid: parsed.bvid, cid: pg.cid, page: 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml
+        bestConcat = await selectBestSinglePConcat({
+          key, storyMeta, catalog, script, getScript, cacheRoots, dataRoots, branchOrderByKey: branchOrder ? { [key]: branchOrder } : {}, concatSegment: segOverride, bvid: parsed.bvid, cid: pg.cid, page: 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml
         });
         if (bestConcat && bestConcat.byKey.has(key)) {
           aligned = bestConcat.byKey.get(key);
@@ -1685,8 +1698,32 @@ async function selectStoryDanmakuSource({
       duration: pg.duration,
       branchMode: aligned?.sources?.[0]?.branchMode || branchMode,
       ...(branchOrder && aligned?.sources?.[0]?.branchOrder ? { branchOrder: aligned.sources[0].branchOrder } : {}),
-      ...(Number(aligned?.sources?.[0]?.splitEpisodes) > 1 ? { splitEpisodes: Number(aligned.sources[0].splitEpisodes) } : {})
+      ...(Number(aligned?.sources?.[0]?.splitEpisodes) > 1 ? { splitEpisodes: Number(aligned.sources[0].splitEpisodes) } : {}),
+      ...(Number(aligned?.sources?.[0]?.splitIndex) > 0 ? { splitIndex: Number(aligned.sources[0].splitIndex) } : {})
     }];
+    if (bestConcat && bestConcat.byKey.size > 1 && save !== false && userDanmakuDir && mode !== 'merge' && !segOverride) {
+      const state = readRefreshState(userDanmakuDir);
+      const userMapFile = path.join(userDanmakuDir, 'source-map.json');
+      const curMap = readSourceMap([userMapFile]);
+      const nowTs = Date.now();
+      for (const [epKey, epPayload] of bestConcat.byKey.entries()) {
+        state[epKey] = nowTs;
+        if (epKey === key) continue;
+        writeStoryDanmaku(epKey, userDanmakuDir, epPayload);
+        curMap[epKey] = [{
+          bvid: parsed.bvid,
+          cid: pg.cid,
+          page: 1,
+          title: view.title || '',
+          part: pg.part || '',
+          duration: pg.duration,
+          splitEpisodes: bestConcat.byKey.size,
+          splitIndex: Number(epPayload?.sources?.[0]?.splitIndex) || 0
+        }];
+      }
+      writeRefreshState(userDanmakuDir, state);
+      writeSourceMap(userMapFile, curMap);
+    }
   }
 
   const cleanMode = mode === 'merge' ? 'merge' : 'replace';
@@ -1718,6 +1755,8 @@ async function selectStoryDanmakuSource({
     title: view.title || '',
     author: view.owner?.name || '',
     selectedPage: chosenIdx + 1,
+    splitEpisodes: Number(aligned?.sources?.[0]?.splitEpisodes) || 0,
+    splitIndex: Number(aligned?.sources?.[0]?.splitIndex) || 0,
     pages: pages.map((p, idx) => ({ page: idx + 1, cid: p.cid, part: p.part || '', duration: p.duration || 0 })),
     added: aligned.items.length,
     total: finalPayload.items.length,

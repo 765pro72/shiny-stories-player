@@ -605,17 +605,19 @@
   let bubbleTimer = 0;
   function showBubbleBriefly(ms = 4600) {
     if (!elBubble) return;
-    const wasHidden = elBubble.hidden;
+    const txtLen = (elBubbleText?.textContent || '').length;
+    const holdMs = Math.max(ms, Math.min(18000, 3600 + txtLen * 85));
     elBubble.hidden = false;
-    if (wasHidden) syncWindowSizeForDrawers();
+    requestAnimationFrame(() => syncWindowSizeForDrawers());
     clearTimeout(bubbleTimer);
     bubbleTimer = setTimeout(() => {
       if (elBubble && !elBubble.matches(':hover')) {
         elBubble.hidden = true;
         syncWindowSizeForDrawers();
       }
-    }, ms);
+    }, holdMs);
   }
+  elBubble?.addEventListener('pointerenter', () => clearTimeout(bubbleTimer));
   elBubble?.addEventListener('pointerleave', () => showBubbleBriefly(1800));
 
   const elSettingsDrawer = $('#cmpSettingsDrawer');
@@ -631,8 +633,10 @@
     document.body.classList.toggle('has-drawer-open', anyOpen);
     const sc = Number(cfg.scale) || 1;
     const bubbleOpen = !anyOpen && elBubble && !elBubble.hidden;
-    const targetW = anyOpen ? 368 : Math.round(280 * sc);
-    const targetH = anyOpen ? 496 : (Math.round(280 * sc) + (bubbleOpen ? 98 : 0));
+    const longBubble = bubbleOpen && (elBubbleText?.textContent?.length || 0) > 60;
+    const bubbleH = bubbleOpen ? Math.min(310, Math.max(98, Math.ceil((elBubble.scrollHeight || 98) + 20))) : 0;
+    const targetW = anyOpen ? 368 : Math.round((longBubble ? 320 : 280) * sc);
+    const targetH = anyOpen ? 496 : (Math.round(280 * sc) + bubbleH);
     try {
       window.desktop?.setCompanionBounds?.({ width: targetW, height: targetH });
     } catch {}

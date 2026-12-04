@@ -584,16 +584,28 @@
     }
   }
 
-  async function applyVideoSource(bvid, page, mode) {
+  async function applyVideoSource(bvid, page, mode, concatSegment = 0) {
     const curKey = window.ScenarioBridge?.key || '';
     if (!curKey || !bvid) return;
-    statusMsg = mode === 'merge' ? `正在合并 ${bvid} 弹幕…` : `正在切换至 ${bvid} 并对齐时间轴…`;
+    statusMsg = concatSegment
+      ? `正在按合集第 ${concatSegment} 段重新对齐弹幕…`
+      : mode === 'merge'
+        ? `正在合并 ${bvid} 弹幕…`
+        : `正在切换至 ${bvid}${page ? ` P${page}` : ''} 并对齐时间轴…`;
     renderPanel();
     try {
       const r = await fetch('/api/danmaku/select', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: curKey, bvid, page: Number(page) || 0, mode: mode === 'merge' ? 'merge' : 'replace', branchMode: selectedBranchMode, save: true })
+        body: JSON.stringify({
+          key: curKey,
+          bvid,
+          page: Number(page) || 0,
+          mode: mode === 'merge' ? 'merge' : 'replace',
+          branchMode: selectedBranchMode,
+          concatSegment: Number(concatSegment) || 0,
+          save: true
+        })
       });
       const j = await r.json();
       if (!j.ok) throw Error(j.error || '操作失败');
@@ -621,9 +633,13 @@
       }
       if (Array.isArray(j.pages) && j.pages.length > 1) expandedPages.set(j.bvid, j.pages);
       if (j.selectedPage) selectedPageByBv.set(j.bvid, j.selectedPage);
-      statusMsg = mode === 'merge'
-        ? `已合并 ${j.bvid} P${j.selectedPage}（+${j.added} 条，共 ${j.total} 条）`
-        : `已切换至 ${j.bvid} P${j.selectedPage}（共 ${j.total} 条弹幕）`;
+      if (mode === 'merge') {
+        statusMsg = `已合并 ${j.bvid} P${j.selectedPage}（+${j.added} 条，共 ${j.total} 条）`;
+      } else if (Number(j.splitEpisodes) > 1) {
+        statusMsg = `已从合集自动切分 ${j.splitEpisodes} 话（当前第 ${j.splitIndex || 1}/${j.splitEpisodes} 话，共 ${j.total} 条弹幕）`;
+      } else {
+        statusMsg = `已切换至 ${j.bvid} P${j.selectedPage}（共 ${j.total} 条弹幕）`;
+      }
     } catch (e) {
       statusMsg = '切换失败：' + (e.message || e);
     }
@@ -851,12 +867,27 @@
   }
 
   function renderSourcesTab() {
+    const activeBv = sources[0]?.bvid || '';
+    const activeSplitTotal = Number(sources[0]?.splitEpisodes) || 0;
+    const activeSplitIdx = Number(sources[0]?.splitIndex) || 0;
     const srcHtml = sources.length
       ? sources.map(s => {
           const bmTxt = branchModeLabel(s.branchMode);
-          return `<div>当前：<a href="https://www.bilibili.com/video/${esc(s.bvid)}?p=${Number(s.page) || 1}" target="_blank" rel="noopener">${esc(s.bvid)} P${Number(s.page) || 1}</a> · ${esc(s.part || s.title || '')}（${s.count || 0} 条${bmTxt ? ' · ' + esc(bmTxt) : ''}）</div>`;
+          const splitTxt = Number(s.splitEpisodes) > 1 ? ` · 合集切分 ${s.splitIndex || '?'}/${s.splitEpisodes}话` : '';
+          return `<div>当前：<a href="https://www.bilibili.com/video/${esc(s.bvid)}?p=${Number(s.page) || 1}" target="_blank" rel="noopener">${esc(s.bvid)} P${Number(s.page) || 1}</a> · ${esc(s.part || s.title || '')}（${s.count || 0} 条${bmTxt ? ' · ' + esc(bmTxt) : ''}${splitTxt}）</div>`;
         }).join('')
-      : '<div>暂无已关联弹幕，可搜索 B站视频或粘贴 BV 号导入。</div>';
+      : '<div>暂无已关联弹幕，可搜索 B站视频点击一键抓取。</div>';
+
+    const splitSegBar = activeSplitTotal > 1
+      ? `<div class="dm-split-bar">
+          <span class="dm-split-lbl">合集分段：</span>
+          <div class="dm-pill-group">
+            ${Array.from({ length: Math.min(12, activeSplitTotal) }, (_, i) => i + 1).map(n =>
+              `<button type="button" class="dm-align-pill ${activeSplitIdx === n ? 'is-active' : ''}" data-dm-concat-seg="${n}">第${n}段</button>`
+            ).join('')}
+          </div>
+        </div>`
+      : '';
 
     const originLabel = { active: '当前使用', guide: '攻略收录', search: 'B站搜索' };
     const candHtml = candLoading
@@ -871,20 +902,21 @@
             const durStr = c.durationText || formatSec(c.duration);
             if (durStr) metaParts.push(`⏱ ${esc(durStr)}`);
             const pageSelectHtml = Array.isArray(pagesList) && pagesList.length > 1
-              ? `<select class="dm-page-select" data-bv-page="${esc(c.bvid)}">${pagesList.map(pg => `<option value="${pg.page}" ${Number(curPage) === pg.page ? 'selected' : ''}>P${pg.page} ${esc(pg.part || '')} (${formatSec(pg.duration)})</option>`).join('')}</select>`
+              ? `<div class="dm-page-pills">${pagesList.map(pg => `<button type="button" class="dm-page-pill ${Number(curPage) === pg.page ? 'is-active' : ''}" data-dm-pick-page="${esc(c.bvid)}:${pg.page}" title="点击直接抓取 P${pg.page}：${esc(pg.part || '')}">P${pg.page} ${esc(pg.part || '')} (${formatSec(pg.duration)})</button>`).join('')}</div>`
               : '';
             return `
               <div class="dm-cand-card ${c.active ? 'is-active' : ''}">
                 <div class="dm-cand-title-row">
                   <span class="dm-cand-badge is-${esc(c.origin)}">${originLabel[c.origin] || '候选'}</span>
-                  <a class="dm-cand-title" href="https://www.bilibili.com/video/${esc(c.bvid)}" target="_blank" rel="noopener">${esc(c.title || c.bvid)}</a>
+                  <button type="button" class="dm-cand-title-btn" data-dm-use="${esc(c.bvid)}" title="点击直接抓取并对齐此视频弹幕">${esc(c.title || c.bvid)}</button>
+                  <a class="dm-ext-link" href="https://www.bilibili.com/video/${esc(c.bvid)}" target="_blank" rel="noopener" title="在 B站打开">↗</a>
                 </div>
                 <div class="dm-cand-meta">${metaParts.join(' · ') || esc(c.bvid)}</div>
                 ${pageSelectHtml}
                 <div class="dm-cand-actions">
-                  <button type="button" class="dm-chip-btn is-primary" data-dm-use="${esc(c.bvid)}">${c.active ? '重新对齐' : '使用'}</button>
+                  <button type="button" class="dm-chip-btn is-primary" data-dm-use="${esc(c.bvid)}">${c.active ? '重新对齐' : '一键抓取'}</button>
                   <button type="button" class="dm-chip-btn" data-dm-merge="${esc(c.bvid)}">+ 合并</button>
-                  <button type="button" class="dm-chip-btn" data-dm-pages="${esc(c.bvid)}">选分P</button>
+                  <button type="button" class="dm-chip-btn" data-dm-pages="${esc(c.bvid)}">${Array.isArray(pagesList) ? '收起分P' : '选分P'}</button>
                 </div>
               </div>
             `;
@@ -894,10 +926,14 @@
     return `
       <div class="dm-sources">
         ${srcHtml}
-        ${canRefresh ? '<div style="margin-top:6px;"><button type="button" class="dm-chip-btn" id="dmRefreshBtnSrc">🔄 立即检查新弹幕</button></div>' : ''}
+        ${splitSegBar}
+        ${(canRefresh || activeBv) ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
+          ${canRefresh ? '<button type="button" class="dm-chip-btn" id="dmRefreshBtnSrc">🔄 立即检查新弹幕</button>' : ''}
+          ${activeBv ? `<button type="button" class="dm-chip-btn" data-dm-pages="${esc(activeBv)}">📑 当前视频选分P</button>` : ''}
+        </div>` : ''}
       </div>
       <div class="dm-search-row">
-        <input type="text" id="dmSearchInput" value="${esc(candQuery)}" placeholder="搜索 B站视频（如：闪耀色彩 浅仓透）">
+        <input type="text" id="dmSearchInput" value="${esc(candQuery)}" placeholder="搜索 B站视频（点击结果即自动抓取）">
         <button type="button" id="dmSearchBtn">搜 B站</button>
       </div>
       <div style="margin-bottom:8px;">
@@ -976,6 +1012,10 @@
     host.querySelectorAll('[data-dm-tab]').forEach(btn => {
       btn.onclick = () => {
         activeTab = btn.dataset.dmTab;
+        if (activeTab === 'sources') {
+          const curKey = window.ScenarioBridge?.key || '';
+          if (curKey && candLoadedForKey !== curKey && !candLoading) loadCandidates('');
+        }
         renderPanel();
       };
     });
@@ -1127,6 +1167,22 @@
 
       host.querySelectorAll('[data-bv-page]').forEach(sel => {
         sel.onchange = () => selectedPageByBv.set(sel.dataset.bvPage, Number(sel.value) || 0);
+      });
+      host.querySelectorAll('[data-dm-pick-page]').forEach(btn => {
+        btn.onclick = () => {
+          const [bv, pStr] = String(btn.dataset.dmPickPage || '').split(':');
+          const pNum = Number(pStr) || 0;
+          if (bv && pNum) {
+            selectedPageByBv.set(bv, pNum);
+            applyVideoSource(bv, pNum, 'replace');
+          }
+        };
+      });
+      host.querySelectorAll('[data-dm-concat-seg]').forEach(btn => {
+        btn.onclick = () => {
+          const segNum = Number(btn.dataset.dmConcatSeg) || 0;
+          if (segNum) applyVideoSource('__current__', 0, 'replace', segNum);
+        };
       });
       host.querySelectorAll('[data-dm-use]').forEach(b => {
         b.onclick = () => {

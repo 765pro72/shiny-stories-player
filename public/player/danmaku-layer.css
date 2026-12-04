@@ -777,6 +777,78 @@ dialog.dm-panel-dialog:not([open]) {
   color: #9ca3af;
   line-height: 1.3;
 }
+.dm-split-bar {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dm-split-lbl {
+  font-size: 11px;
+  color: #93c5fd;
+  font-weight: 600;
+}
+.dm-cand-title-btn {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.dm-cand-title-btn:hover {
+  color: #38bdf8;
+  text-decoration: underline;
+}
+.dm-ext-link {
+  flex: none;
+  color: #9ca3af;
+  font-size: 11px;
+  text-decoration: none;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+.dm-ext-link:hover {
+  color: #38bdf8;
+  background: rgba(255, 255, 255, 0.08);
+}
+.dm-page-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 104px;
+  overflow-y: auto;
+  padding: 2px 0;
+}
+.dm-page-pill {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 10.5px;
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dm-page-pill:hover {
+  border-color: #38bdf8;
+  color: #fff;
+}
+.dm-page-pill.is-active {
+  border-color: #00aeec;
+  background: rgba(0, 174, 236, 0.22);
+  color: #7dd3fc;
+}
 
 @media (max-width: 640px) {
   dialog.dm-panel-dialog {

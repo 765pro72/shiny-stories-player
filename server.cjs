@@ -274,7 +274,7 @@ if(p==='/api/danmaku/select'&&req.method==='POST'){
       if(!targetPage)targetPage=Number(curSrc.page)||0;
     }
     const fetchSc=async k=>{const resAsset=await fetchAsset('json/'+k,{dataRoot:dataRoot()});return JSON.parse(Buffer.from(resAsset.bytes).toString('utf8'));};
-    const r=await biliDanmaku.selectStoryDanmakuSource({key,bvid:targetBvid,page:targetPage,mode:body.mode==='merge'?'merge':'replace',branchMode:String(body.branchMode||'auto'),branchOrder:body.branchOrder||null,save:body.save!==false,catalog:getCatalogForDm(dataRoot()),cacheRoots:cacheList,dataRoots:dmDataRoots,danmakuRoots:dmRoots,userDanmakuDir:userDmDir,fetchScript:fetchSc});
+    const r=await biliDanmaku.selectStoryDanmakuSource({key,bvid:targetBvid,page:targetPage,mode:body.mode==='merge'?'merge':'replace',branchMode:String(body.branchMode||'auto'),branchOrder:body.branchOrder||null,concatSegment:Number(body.concatSegment)||0,save:body.save!==false,catalog:getCatalogForDm(dataRoot()),cacheRoots:cacheList,dataRoots:dmDataRoots,danmakuRoots:dmRoots,userDanmakuDir:userDmDir,fetchScript:fetchSc});
     res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Cache-Control','no-store');
     return res.end(JSON.stringify(r));
   }catch(e){res.writeHead(400,{'Content-Type':'application/json'});return res.end(JSON.stringify({ok:false,error:e.message||'切换视频弹幕失败'}));}

@@ -491,6 +491,47 @@ async function main() {
     imitateStep: dmImitate.step,
     shareStep: dmShare.step
   });
+
+  // 7. selectStoryDanmakuSource single-P concat split + sibling persistence + concatSegment override
+  const tmpSplitDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'shiny-dm-split-'));
+  try {
+    const catList = JSON.parse(fs.readFileSync(path.join(root, 'data', 'catalog.json'), 'utf8'));
+    const catalogArr = Array.isArray(catList) ? catList : (catList.stories || []);
+    const selSplit = await biliDanmaku.selectStoryDanmakuSource({
+      key: 'produce_events/202000401.json',
+      bvid: 'BV1Ut4y117XJ',
+      mode: 'replace',
+      branchMode: 'auto',
+      save: true,
+      catalog: catalogArr,
+      cacheRoots: [cacheDir],
+      dataRoots: [path.join(root, 'data')],
+      danmakuRoots: [],
+      userDanmakuDir: tmpSplitDir
+    });
+    assert.strictEqual(selSplit.splitEpisodes, 5);
+    assert.strictEqual(selSplit.splitIndex, 1);
+    const sib2 = biliDanmaku.readStoryDanmaku('produce_events/202000402.json', [tmpSplitDir]);
+    assert(sib2 && sib2.items.length === 26, `Expected sibling 202000402 to be persisted with 26 items, got ${sib2?.items?.length}`);
+
+    const seg2 = await biliDanmaku.selectStoryDanmakuSource({
+      key: 'produce_events/202000401.json',
+      bvid: 'BV1Ut4y117XJ',
+      mode: 'replace',
+      branchMode: 'auto',
+      concatSegment: 2,
+      save: false,
+      catalog: catalogArr,
+      cacheRoots: [cacheDir],
+      dataRoots: [path.join(root, 'data')],
+      danmakuRoots: []
+    });
+    assert.strictEqual(seg2.splitEpisodes, 5);
+    assert.strictEqual(seg2.splitIndex, 2);
+    console.log('PASS selectStoryDanmakuSource single-P concat split + sibling save + concatSegment override');
+  } finally {
+    try { fs.rmSync(tmpSplitDir, { recursive: true, force: true }); } catch {}
+  }
 }
 
 main().catch(e => { console.error(e); process.exit(1); });
