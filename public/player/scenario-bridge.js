@@ -200,6 +200,32 @@
   });
   const movie=p._movieLayer.control.bind(p._movieLayer);p._movieLayer.control=(url,options={})=>{const result=movie(url,{...options,onError:message=>{if(disposed)return;status('一段过场影片暂未取得或无法播放，已跳过；其余剧情继续播放。'+message);$('#loading').style.display='none'}});setVolume(volume);return result};
   const nativePause=p.pause.bind(p),nativeResume=p.resume.bind(p);
+  let pausedByShell=false;
+  const setShellAudioActive=on=>{
+   try{
+    const ac=PIXI.sound?.context?.audioContext||sound?._context?.audioContext;
+    if(ac){if(on)ac.resume?.().catch?.(()=>{});else ac.suspend?.().catch?.(()=>{});}
+   }catch{}
+   try{
+    if(typeof Howler!=='undefined'&&Howler?.ctx){
+     if(on)Howler.ctx.resume?.().catch?.(()=>{});else Howler.ctx.suspend?.().catch?.(()=>{});
+    }
+   }catch{}
+  };
+  if(!p._shellVisBound){
+   p._shellVisBound=true;
+   window.addEventListener('message',ev=>{
+    if(ev.origin!==location.origin||ev.data?.type!=='shiny-shell-visibility')return;
+    const active=!!ev.data.active;
+    if(!active){
+     if(!p._paused){pausedByShell=true;try{p.pause();}catch{}}
+     setShellAudioActive(false);
+    }else{
+     setShellAudioActive(true);
+     if(pausedByShell){pausedByShell=false;try{p.resume();}catch{}}
+    }
+   });
+  }
   p.pause=()=>{nativePause();try{sound.pauseSeAndVoice();}catch{}stage._spineMap.forEach(s=>{s.autoUpdate=false})};
   p.resume=()=>{nativeResume();stage._spineMap.forEach(s=>{s.autoUpdate=true});try{if(p._currentVoiceIsLooping&&!p._scenarioPlayer?._textPlayer?.playing){p._currentVoice?.stop?.();p._currentVoiceIsLooping=false;}else{sound.resumeSeAndVoice();}}catch{}};
   const fatal=p._handleFatalError.bind(p);p._handleFatalError=(message,error,context)=>{fatal(message,error,context);fail(error||message)};
@@ -220,7 +246,27 @@
    const url=String(res.url||res.name||'');
    let scale=1;
    if((/\/images\/event\/(?:bg|fg|still)\//i.test(url)||/\/images\/content\/[^/]+\/card\//i.test(url))&&rw>1500)scale=rw/1136;
-   else if(/\/images\/event\/text_frame\//i.test(url)&&rw>1200)scale=rw/840;
+   else if(/\/images\/event\/text_frame\//i.test(url)&&rw>1200){
+    scale=rw/840;
+    try{
+     const src=bt.resource?.source;
+     if(src&&!bt._cleaned4kFrame){
+      bt._cleaned4kFrame=true;
+      const c=document.createElement('canvas');c.width=rw;c.height=rh;
+      const cx=c.getContext('2d',{willReadFrequently:true});
+      cx.drawImage(src,0,0,rw,rh);
+      const imgData=cx.getImageData(0,0,rw,rh),d=imgData.data;
+      for(let i=3;i<d.length;i+=4){
+       const a=d[i];
+       if(a<=18)d[i]=0;
+       else if(a<28)d[i]=Math.round((a-18)*2.8);
+      }
+      cx.putImageData(imgData,0,0);
+      bt.resource.source=c;
+      bt.update();
+     }
+    }catch{}
+   }
    else if(/\/images\/event\/select_frame\//i.test(url)&&rw>600)scale=rw/318;
    else if(/\/images\/content\/characters\/icon_phone\//i.test(url)&&rw>400)scale=rw/240;
    else if(/\/images\/(?:event|content\/characters)\/phone_bg\//i.test(url)&&rw>800)scale=rw/542;

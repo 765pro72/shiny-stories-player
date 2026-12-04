@@ -568,8 +568,8 @@ html[data-desktop-chrome="overlay"] .shell-drag-strip {
   transition: transform 0.36s var(--sh-ease), opacity 0.3s ease;
 }
 
-html[data-desktop-chrome="overlay"] .shell-header {
-  padding-right: 152px;
+html[data-desktop-chrome="overlay"]:not([data-fullscreen="1"]) .shell-header {
+  padding-right: 172px !important;
   -webkit-app-region: drag;
 }
 
@@ -666,6 +666,8 @@ body.is-clean-fullscreen #shellStage {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  flex: 0 1 auto;
 }
 
 /* ── Classic 283 | 闪耀色彩 STORIES & MEMORIES Brand Pill (Fixed Geometry) ── */
@@ -1803,8 +1805,8 @@ html[data-theme="dark"] .sp-item.is-selected {
     grid-template-columns: auto 1fr auto;
     padding: 8px 14px 0;
   }
-  html[data-desktop-chrome="overlay"] .shell-header {
-    padding-right: 146px;
+  html[data-desktop-chrome="overlay"]:not([data-fullscreen="1"]) .shell-header {
+    padding-right: 164px !important;
   }
   .prism-dock {
     justify-self: center;

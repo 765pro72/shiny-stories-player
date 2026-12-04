@@ -752,15 +752,15 @@ html[data-theme="dark"] .watched-ctx-item.is-unmark {
 /* ── Quote Bookmarks Dialog (我的名台词本) ──────────────────────────────── */
 .quotes-dialog {
   width: min(880px, 94vw) !important;
-  max-height: 86dvh !important;
+  max-height: min(86dvh, calc(100vh - 48px)) !important;
   padding: 22px 24px !important;
   border-radius: 22px !important;
-  overflow: hidden;
+  overflow: hidden !important;
 }
 
 .quotes-dialog[open] {
-  display: flex;
-  flex-direction: column;
+  display: flex !important;
+  flex-direction: column !important;
   gap: 14px;
 }
 
@@ -786,13 +786,16 @@ html[data-theme="dark"] .watched-ctx-item.is-unmark {
 }
 
 .quotes-list {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
-  overflow-y: auto;
+  overflow-y: auto !important;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-right: 4px;
+  padding-right: 6px;
 }
 
 .quotes-empty {
@@ -805,6 +808,8 @@ html[data-theme="dark"] .watched-ctx-item.is-unmark {
 
 .quote-card {
   position: relative;
+  flex: 0 0 auto;
+  flex-shrink: 0;
   overflow: hidden;
   padding: 16px 18px;
   border-radius: 16px;

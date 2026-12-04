@@ -1001,8 +1001,10 @@
     setHomeFrameVisibility(false);
     const { catalog, cardArt } = await ensureCatalog();
     const artList = [];
+    const storyByCardId = new Map();
     for (const [sKey, a] of Object.entries(cardArt || {})) {
       if (a && a.id) {
+        storyByCardId.set(String(a.id), sKey);
         artList.push({
           url: `/asset/images/content/${a.type || 'idols'}/card/${a.id}.jpg`,
           name: a.name || '283 Production',
@@ -1013,6 +1015,69 @@
     if (!artList.length) {
       artList.push({ url: '/app-icon.png', name: '283 Production', storyKey: '' });
     }
+    let afVideoList = null;
+    const ensureVideoList = async () => {
+      if (afVideoList) return afVideoList;
+      try {
+        const res = await fetch('/data/card-media.json');
+        const cards = await res.json();
+        const list = [];
+        for (const c of (Array.isArray(cards) ? cards : [])) {
+          for (const m of (c.movies || [])) {
+            if (m?.path) {
+              list.push({
+                url: '/asset/' + m.path,
+                name: `${c.name || '283 Production'}${m.label ? ' · ' + m.label : ''}`,
+                storyKey: storyByCardId.get(String(c.id)) || ''
+              });
+            }
+          }
+        }
+        afVideoList = list;
+      } catch {
+        afVideoList = [];
+      }
+      return afVideoList;
+    };
+    let afUrSpineList = null;
+    const ensureUrSpineList = async () => {
+      if (afUrSpineList) return afUrSpineList;
+      try {
+        const res = await fetch('/data/official-extras.json');
+        const ex = await res.json();
+        const list = [];
+        for (const group of [ex?.pictureMotions?.idols, ex?.pictureMotions?.support]) {
+          for (const item of (group || [])) {
+            if (item?.spine) {
+              list.push({
+                url: '/asset-original/' + item.spine,
+                name: item.name || 'UR 动态插画',
+                storyKey: storyByCardId.get(String(item.id)) || ''
+              });
+            }
+          }
+        }
+        afUrSpineList = list;
+      } catch {
+        afUrSpineList = [];
+      }
+      return afUrSpineList;
+    };
+    const ensurePixiSpine = async () => {
+      if (window.PIXI?.spine?.Spine) return true;
+      const loadJs = src => new Promise((res, rej) => {
+        const s = document.createElement('script');
+        s.src = src; s.onload = res; s.onerror = rej;
+        document.head.appendChild(s);
+      });
+      try {
+        if (!window.PIXI) await loadJs('/player/lib/pixi.js');
+        if (!window.PIXI?.spine?.Spine) await loadJs('/player/lib/pixi-spine.umd.js');
+        return !!window.PIXI?.spine?.Spine;
+      } catch {
+        return false;
+      }
+    };
 
     dimLevel = 0; // 0: 100%, 1: 65%, 2: 35%
 
@@ -1024,6 +1089,10 @@
       ambientEl.innerHTML = `
         <div class="ph-af-art-bg" id="phAfBg"></div>
         <div class="ph-af-shade"></div>
+        <div class="ph-af-stage-lyrics" id="phAfStageLyrics" hidden>
+          <div class="ph-af-stage-lyric-jp" id="phAfStageLyricJp"></div>
+          <div class="ph-af-stage-lyric-zh" id="phAfStageLyricZh"></div>
+        </div>
         <header class="ph-af-top">
           <div>
             <div class="ph-af-clock" id="phAfClock">00:00</div>
@@ -1034,6 +1103,9 @@
               <button type="button" class="ph-btn ghost" id="phAfMoreBtn" aria-expanded="false">··· 更多</button>
               <div class="ph-af-more-menu" id="phAfMoreMenu" hidden>
                 <button type="button" class="ph-af-menu-item" id="phAfNextArtBtn">🖼 换画作</button>
+                <button type="button" class="ph-af-menu-item" id="phAfVideoModeBtn">🎬 动态视频: 关</button>
+                <button type="button" class="ph-af-menu-item" id="phAfStageLyricsBtn">🎵 屏幕歌词: 关</button>
+                <button type="button" class="ph-af-menu-item" id="phAfKeepLyricsBtn" hidden>📌 UI消失保留歌词: 关</button>
                 <button type="button" class="ph-af-menu-item" id="phAfDimBtn">🌙 调光: 100%</button>
                 <button type="button" class="ph-af-menu-item" id="phAfFullscreenBtn">⛶ 全屏</button>
               </div>
@@ -1256,6 +1328,10 @@
         const zhEl = document.getElementById('phAfLyricZh');
         if (jpEl) jpEl.textContent = st.lyricJp || '♪ 纯享音乐时光 ♪';
         if (zhEl) zhEl.textContent = st.lyricZh || '';
+        const stageJpEl = document.getElementById('phAfStageLyricJp');
+        const stageZhEl = document.getElementById('phAfStageLyricZh');
+        if (stageJpEl) stageJpEl.textContent = st.lyricJp || '♪ 纯享音乐时光 ♪';
+        if (stageZhEl) stageZhEl.textContent = st.lyricZh || '';
 
         const dur = st.duration > 0 ? st.duration : (song?.duration || 0);
         const cur = Number(st.currentTime || 0);
@@ -1365,14 +1441,234 @@
       });
     }
 
-    const cycleArt = () => {
-      if (!artList.length) return;
-      currentArtPick = artList[Math.floor(Math.random() * artList.length)];
-      const bg = document.getElementById('phAfBg');
+    let afBgMode = localStorage.getItem('shiny.afBgMode') || (localStorage.getItem('shiny.afVideoMode') === '1' ? 'video' : 'art');
+    if (!['art', 'video', 'ur_spine'].includes(afBgMode)) afBgMode = 'art';
+    let afShowLyrics = localStorage.getItem('shiny.afShowLyrics') === '1';
+    let afKeepLyricsInZen = localStorage.getItem('shiny.afKeepLyricsInZen') === '1';
+    const syncAmbientPrefs = () => {
+      const vBtn = document.getElementById('phAfVideoModeBtn');
+      const nBtn = document.getElementById('phAfNextArtBtn');
+      const lBtn = document.getElementById('phAfStageLyricsBtn');
+      const kBtn = document.getElementById('phAfKeepLyricsBtn');
+      const lBox = document.getElementById('phAfStageLyrics');
+      if (vBtn) {
+        vBtn.textContent = afBgMode === 'video' ? '🎬 背景: 动态视频' : afBgMode === 'ur_spine' ? '✨ 背景: UR插画' : '🖼 背景: 静态画作';
+      }
+      if (nBtn) {
+        nBtn.textContent = afBgMode === 'video' ? '🎬 换视频' : afBgMode === 'ur_spine' ? '✨ 换插画' : '🖼 换画作';
+      }
+      if (lBtn) lBtn.textContent = afShowLyrics ? '🎵 屏幕歌词: 开' : '🎵 屏幕歌词: 关';
+      if (kBtn) {
+        kBtn.hidden = !afShowLyrics;
+        kBtn.textContent = afKeepLyricsInZen ? '📌 UI消失保留歌词: 开' : '📌 UI消失保留歌词: 关';
+      }
+      if (lBox) lBox.hidden = !afShowLyrics;
+      ambientEl?.classList.toggle('keep-lyrics-zen', afShowLyrics && afKeepLyricsInZen);
+    };
+    const cleanupAmbientVideos = (keepEl = null) => {
+      ambientEl?.querySelectorAll('.ph-af-video-bg').forEach(v => {
+        if (v === keepEl) return;
+        try { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); } catch {}
+      });
+    };
+    const cleanupAmbientSpines = (keepEl = null) => {
+      ambientEl?.querySelectorAll('.ph-af-spine-bg').forEach(el => {
+        if (el === keepEl) return;
+        try { el._pixiApp?.destroy?.(true, { children: true, texture: true, baseTexture: true }); } catch {}
+        try { el.remove(); } catch {}
+      });
+    };
+    const vModeBtn = document.getElementById('phAfVideoModeBtn');
+    const sLyricsBtn = document.getElementById('phAfStageLyricsBtn');
+    const kLyricsBtn = document.getElementById('phAfKeepLyricsBtn');
+    if (vModeBtn && !vModeBtn._bound) {
+      vModeBtn._bound = true;
+      vModeBtn.addEventListener('click', async () => {
+        const order = ['art', 'video', 'ur_spine'];
+        afBgMode = order[(order.indexOf(afBgMode) + 1) % order.length];
+        if (afBgMode === 'video') {
+          vModeBtn.textContent = '🎬 动态视频: 加载中…';
+          const list = await ensureVideoList();
+          if (!list.length) afBgMode = 'ur_spine';
+        }
+        if (afBgMode === 'ur_spine') {
+          vModeBtn.textContent = '✨ UR插画: 加载中…';
+          const [list, ok] = await Promise.all([ensureUrSpineList(), ensurePixiSpine()]);
+          if (!list.length || !ok) afBgMode = 'art';
+        }
+        try { localStorage.setItem('shiny.afBgMode', afBgMode); } catch {}
+        syncAmbientPrefs();
+        cycleArt();
+      });
+    }
+    if (sLyricsBtn && !sLyricsBtn._bound) {
+      sLyricsBtn._bound = true;
+      sLyricsBtn.addEventListener('click', () => {
+        afShowLyrics = !afShowLyrics;
+        try { localStorage.setItem('shiny.afShowLyrics', afShowLyrics ? '1' : '0'); } catch {}
+        syncAmbientPrefs();
+      });
+    }
+    if (kLyricsBtn && !kLyricsBtn._bound) {
+      kLyricsBtn._bound = true;
+      kLyricsBtn.addEventListener('click', () => {
+        afKeepLyricsInZen = !afKeepLyricsInZen;
+        try { localStorage.setItem('shiny.afKeepLyricsInZen', afKeepLyricsInZen ? '1' : '0'); } catch {}
+        syncAmbientPrefs();
+      });
+    }
+    syncAmbientPrefs();
+
+    const cycleArt = async () => {
       const cap = document.getElementById('phAfCardName');
       const jumpBtn = document.getElementById('phAfJumpStoryBtn');
-      if (bg) bg.style.backgroundImage = `url("${currentArtPick.url}")`;
-      if (cap) cap.textContent = `✦ ${currentArtPick.name}`;
+      const token = (cycleArt._token = (cycleArt._token || 0) + 1);
+      if (afBgMode === 'ur_spine') {
+        cleanupAmbientVideos();
+        const [list, ok] = await Promise.all([ensureUrSpineList(), ensurePixiSpine()]);
+        if (token !== cycleArt._token || !ambientEl || ambientEl.hidden) return;
+        if (list.length && ok) {
+          currentArtPick = list[Math.floor(Math.random() * list.length)];
+          const pick = currentArtPick;
+          const bg = document.getElementById('phAfBg');
+          const host = document.createElement('div');
+          host.className = 'ph-af-spine-bg';
+          if (bg) bg.after(host);
+          else ambientEl.prepend(host);
+          const loader = new window.PIXI.Loader();
+          loader.add('af_sp_' + token, pick.url).load((l, res) => {
+            if (token !== cycleArt._token || !host.isConnected || ambientEl.hidden) {
+              try { host.remove(); } catch {}
+              return;
+            }
+            const data = res['af_sp_' + token]?.spineData;
+            if (!data) { try { host.remove(); } catch {} return; }
+            const isLt = document.documentElement.dataset.joytrans === '1' || document.documentElement.dataset.android === '1';
+            const app = new window.PIXI.Application({ width: 1136, height: 640, backgroundAlpha: 0, antialias: !isLt, resolution: isLt ? 1.25 : Math.min(2, window.devicePixelRatio || 1.5), autoDensity: true });
+            if (isLt) app.ticker.maxFPS = 30;
+            host._pixiApp = app;
+            host.appendChild(app.view);
+            const spine = new window.PIXI.spine.Spine(data);
+            const anims = (spine.spineData.animations || []).map(a => a.name);
+            const animName = anims.includes('wait') ? 'wait' : anims[0];
+            if (animName) spine.state.setAnimation(0, animName, true);
+            try { spine.update(0.016); } catch {}
+            const dw = Number(spine.spineData.width) || 0, dh = Number(spine.spineData.height) || 0;
+            if (dw >= 400 && dh >= 240) {
+              const scale = Math.min(1136 / dw, 640 / dh);
+              spine.scale.set(scale);
+              const sx = Number(spine.spineData.x) || 0, sy = Number(spine.spineData.y) || 0;
+              spine.position.set(1136 / 2 - (sx + dw / 2) * scale, 640 / 2 - (sy + dh / 2) * scale);
+            } else {
+              spine.position.set(568, 320);
+            }
+            app.stage.addChild(spine);
+            void host.offsetWidth;
+            host.classList.add('is-ready');
+            if (bg) bg.style.opacity = '0';
+            setTimeout(() => cleanupAmbientSpines(host), 1300);
+          });
+          if (cap) {
+            cap.style.transition = 'opacity 0.35s ease';
+            cap.style.opacity = '0';
+            const label = `✦ ${pick.name}`;
+            setTimeout(() => { cap.textContent = label; cap.style.opacity = '1'; }, 350);
+          }
+          if (jumpBtn) jumpBtn.hidden = !pick.storyKey;
+          return;
+        }
+      }
+      if (afBgMode === 'video') {
+        cleanupAmbientSpines();
+        const list = await ensureVideoList();
+        if (token !== cycleArt._token || !ambientEl || ambientEl.hidden) return;
+        if (list.length) {
+          currentArtPick = list[Math.floor(Math.random() * list.length)];
+          const pick = currentArtPick;
+          const oldVid = document.getElementById('phAfVideoBg');
+          const bg = document.getElementById('phAfBg');
+          const vid = document.createElement('video');
+          vid.className = 'ph-af-video-bg';
+          vid.muted = true;
+          vid.loop = true;
+          vid.playsInline = true;
+          vid.autoplay = true;
+          vid.preload = 'auto';
+          if (oldVid) { oldVid.id = ''; oldVid.after(vid); }
+          else if (bg) { bg.after(vid); }
+          else { ambientEl.prepend(vid); }
+          let settled = false;
+          const showVid = () => {
+            if (settled) return;
+            settled = true;
+            if (token !== cycleArt._token || !vid.isConnected || ambientEl.hidden) {
+              try { vid.pause(); vid.removeAttribute('src'); vid.load(); vid.remove(); } catch {}
+              return;
+            }
+            vid.id = 'phAfVideoBg';
+            void vid.offsetWidth;
+            vid.classList.add('is-ready');
+            vid.play().catch(() => {});
+            if (bg) bg.style.opacity = '0';
+            setTimeout(() => cleanupAmbientVideos(vid), 1300);
+          };
+          vid.addEventListener('loadeddata', showVid, { once: true });
+          vid.addEventListener('canplay', showVid, { once: true });
+          vid.addEventListener('error', () => {
+            if (settled) return;
+            settled = true;
+            try { vid.removeAttribute('src'); vid.load(); vid.remove(); } catch {}
+          }, { once: true });
+          vid.src = pick.url;
+          if (cap) {
+            cap.style.transition = 'opacity 0.35s ease';
+            cap.style.opacity = '0';
+            const label = `✦ ${pick.name}`;
+            setTimeout(() => { cap.textContent = label; cap.style.opacity = '1'; }, 350);
+          }
+          if (jumpBtn) jumpBtn.hidden = !pick.storyKey;
+          return;
+        }
+      }
+      if (!artList.length) return;
+      cleanupAmbientSpines();
+      currentArtPick = artList[Math.floor(Math.random() * artList.length)];
+      const bg = document.getElementById('phAfBg');
+      if (bg) {
+        const pick = currentArtPick;
+        const url = `url("${pick.url}")`;
+        const hadVideo = !!ambientEl.querySelector('.ph-af-video-bg');
+        if (!bg.style.backgroundImage || hadVideo) {
+          bg.style.backgroundImage = url;
+          bg.style.opacity = '';
+          cleanupAmbientVideos();
+        } else {
+          const pre = new Image();
+          const swap = () => {
+            if (token !== cycleArt._token || !bg.isConnected) return;
+            const next = document.createElement('div');
+            next.className = bg.className;
+            next.style.backgroundImage = url;
+            next.style.opacity = '0';
+            next.style.transition = 'opacity 1.2s ease-in-out';
+            bg.id = '';
+            next.id = 'phAfBg';
+            bg.after(next);
+            void next.offsetWidth;
+            next.style.opacity = 'var(--af-dim, 1)';
+            setTimeout(() => { try { bg.remove(); } catch {} }, 1400);
+          };
+          pre.onload = pre.onerror = swap;
+          pre.src = pick.url;
+        }
+      }
+      if (cap) {
+        cap.style.transition = 'opacity 0.35s ease';
+        cap.style.opacity = '0';
+        const label = `✦ ${currentArtPick.name}`;
+        setTimeout(() => { cap.textContent = label; cap.style.opacity = '1'; }, 350);
+      }
+
       if (jumpBtn) jumpBtn.hidden = !currentArtPick.storyKey;
     };
 
@@ -1420,7 +1716,16 @@
     const b = document.getElementById('phAfMoreBtn');
     if (m) m.hidden = true;
     if (b) b.setAttribute('aria-expanded', 'false');
-    if (ambientEl) ambientEl.hidden = true;
+    if (ambientEl) {
+      ambientEl.querySelectorAll('.ph-af-video-bg').forEach(v => {
+        try { v.pause(); v.removeAttribute('src'); v.load(); v.remove(); } catch {}
+      });
+      ambientEl.querySelectorAll('.ph-af-spine-bg').forEach(el => {
+        try { el._pixiApp?.destroy?.(true, { children: true, texture: true, baseTexture: true }); } catch {}
+        try { el.remove(); } catch {}
+      });
+      ambientEl.hidden = true;
+    }
     document.body.classList.remove('is-ambient-open');
     try { window.__shinyCloseMusicCapsule?.(); } catch {}
     if (document.fullscreenElement) {

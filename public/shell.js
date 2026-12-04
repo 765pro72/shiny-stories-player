@@ -1743,6 +1743,16 @@
       if (!window.desktop?.setFullScreen) syncFullscreenUI(!!document.fullscreenElement);
     });
     window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && (document.body.classList.contains('is-clean-fullscreen') || isTrueFullscreen)) {
+        e.preventDefault();
+        elHeader.classList.remove('is-hidden');
+        document.body.classList.remove('is-clean-fullscreen');
+        try { frames.get('index.html')?.iframe?.contentWindow?.postMessage({ type: 'shiny-clean-fullscreen-exit' }, location.origin); } catch {}
+        if (!wasFullscreenBeforeClean || isTrueFullscreen) {
+          setTrueFullscreen(false).catch(() => {});
+        }
+        return;
+      }
       const isF11 = e.key === 'F11' && !e.ctrlKey && !e.altKey && !e.metaKey;
       const isAltEnter = e.key === 'Enter' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
       if ((isF11 || isAltEnter) && !e.repeat && !window.desktop?.setFullScreen) {
@@ -2192,10 +2202,13 @@
         try { frames.get('index.html')?.iframe?.contentWindow?.postMessage({ type: 'shiny-home-refresh-canvas' }, location.origin); } catch {}
       };
       if (active) {
-        if (!isTrueFullscreen) setTrueFullscreen(true).catch(() => {});
+        setTrueFullscreen(true).catch(() => {});
       } else {
-        if (!wasFullscreenBeforeClean && isTrueFullscreen) setTrueFullscreen(false).catch(() => {});
+        if (!wasFullscreenBeforeClean) setTrueFullscreen(false).catch(() => {});
       }
+      setTimeout(() => {
+        window.desktop?.isFullScreen?.().then(syncFullscreenUI).catch(() => {});
+      }, 360);
       requestAnimationFrame(refreshHome);
       setTimeout(refreshHome, 140);
     }

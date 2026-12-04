@@ -49,7 +49,9 @@
       // Play movies natively: uploading every frame into the Anime4K pipeline tore the
       // picture and stuttered, and it covered the native controls. Stills keep the overlay.
       wrapper.style.setProperty('--card-zoom', zoom);
-      status.textContent = '影片按原画质播放（实时超分只用于卡面静图）。';
+      status.textContent = width >= 2500
+        ? `✨ 4K 超清影片播放中（${width}×${height}）`
+        : `影片原画播放中（${width}×${height}；加载 4K 视频包可切换 3840×2162）`;
       window.dispatchEvent(new CustomEvent('card-video-render-ready', { detail: { wrapper, media } }));
       return;
     }

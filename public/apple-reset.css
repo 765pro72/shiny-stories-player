@@ -2130,5 +2130,7 @@ html body.page-home.is-clean-fullscreen .menus,
 html body.page-home.is-clean-fullscreen .banner,
 html body.page-home.is-clean-fullscreen .caption,
 html body.page-home.is-clean-fullscreen footer {
-  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }

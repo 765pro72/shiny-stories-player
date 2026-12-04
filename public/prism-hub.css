@@ -467,8 +467,13 @@ html[data-joytrans="1"] .ph-modal-backdrop {
   border: 1px solid rgba(250, 204, 21, 0.4);
   margin-left: 6px;
 }
-.ph-ambient-frame.dim-65 #phAfBg { opacity: 0.65; }
-.ph-ambient-frame.dim-35 #phAfBg { opacity: 0.35; }
+.ph-ambient-frame { --af-dim: 1; }
+.ph-ambient-frame.dim-65 { --af-dim: 0.65; }
+.ph-ambient-frame.dim-35 { --af-dim: 0.35; }
+.ph-ambient-frame.dim-65 #phAfBg,
+.ph-ambient-frame.dim-65 #phAfVideoBg.is-ready { opacity: 0.65; }
+.ph-ambient-frame.dim-35 #phAfBg,
+.ph-ambient-frame.dim-35 #phAfVideoBg.is-ready { opacity: 0.35; }
 
 /* 2. 283 Smartphone Chain & 1v1 Threads */
 .ph-chain-layout {
@@ -715,10 +720,65 @@ html[data-joytrans="1"] .ph-modal-backdrop {
 
 /* ── Fullscreen Silent Idol Mode (全屏偶像不说话 · 专注待机) ── */
 .ph-ambient-frame.is-zen .ph-af-top,
-.ph-ambient-frame.is-zen .ph-af-bottom {
+.ph-ambient-frame.is-zen .ph-af-bottom,
+.ph-ambient-frame.is-zen:not(.keep-lyrics-zen) .ph-af-stage-lyrics {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.8s ease;
+}
+.ph-af-video-bg,
+.ph-af-spine-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 1.2s ease-in-out;
+  z-index: 0;
+  pointer-events: none;
+}
+.ph-af-video-bg.is-ready,
+.ph-af-spine-bg.is-ready {
+  opacity: var(--af-dim, 1);
+}
+.ph-af-spine-bg canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+.ph-af-stage-lyrics {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(106px, 14vh, 156px);
+  transform: translateX(-50%);
+  width: min(86vw, 820px);
+  text-align: center;
+  z-index: 2;
+  pointer-events: none;
+  transition: opacity 0.5s ease;
+}
+.ph-af-stage-lyrics[hidden] {
+  display: none !important;
+}
+.ph-af-stage-lyric-jp {
+  font-size: clamp(20px, 2.5vw, 30px);
+  font-weight: 800;
+  line-height: 1.38;
+  color: rgba(255, 255, 255, 0.96);
+  text-shadow: 0 3px 18px rgba(0, 0, 0, 0.85), 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+.ph-af-stage-lyric-zh {
+  margin-top: 6px;
+  font-size: clamp(14px, 1.55vw, 18px);
+  font-weight: 600;
+  line-height: 1.45;
+  color: rgba(226, 232, 240, 0.9);
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.85);
+}
+.ph-af-stage-lyric-zh:empty {
+  display: none;
 }
 .ph-ambient-frame.is-zen {
   cursor: none;

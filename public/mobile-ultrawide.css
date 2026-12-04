@@ -53,7 +53,9 @@ html body.page-home.is-clean-fullscreen .menus,
 html body.page-home.is-clean-fullscreen .banner,
 html body.page-home.is-clean-fullscreen .caption,
 html body.page-home.is-clean-fullscreen footer {
-  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
 /* ── 1. SHARED COMPACT HEADER: TRUE GEOMETRIC CENTER + ZERO OVERLAP (<= 1240px or height <= 540px) ──

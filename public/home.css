@@ -87,7 +87,9 @@ body.is-clean-fullscreen footer,
 body.is-clean-fullscreen .home-status,
 body.is-clean-fullscreen .tools,
 body.is-clean-fullscreen .side {
-  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
 .clean-exit-pill,
@@ -122,4 +124,25 @@ body.is-clean-fullscreen .clean-exit-pill.faded {
   opacity: 0;
   pointer-events: none;
   transform: translateY(8px);
+}
+
+/* Soft fade when entering/leaving Home clean fullscreen */
+body.page-home .site-header,
+body.page-home .home-status,
+body.page-home .side,
+body.page-home .tools,
+body.page-home .ui,
+body.page-home .menus,
+body.page-home .banner,
+body.page-home .caption,
+body.page-home footer {
+  transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.55s linear;
+}
+body.is-clean-fullscreen .shell-stage,
+body.is-clean-fullscreen #shellStage {
+  transition: inset 0.5s cubic-bezier(0.22, 1, 0.36, 1), height 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  body.page-home .site-header, body.page-home .home-status, body.page-home .side, body.page-home .tools,
+  body.page-home .ui, body.page-home .menus, body.page-home .banner, body.page-home .caption, body.page-home footer { transition: none; }
 }

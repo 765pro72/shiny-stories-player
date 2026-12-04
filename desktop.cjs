@@ -87,6 +87,26 @@ const srvOpts={legacyCacheRoot:path.join(dir,'asset-cache'),fetch:(...args)=>net
 let s;try{s=await start(path.join(downloadDir,'asset-cache'),preferredPort,()=>data,srvOpts);}catch(e){if(e.code!=='EADDRINUSE'&&e.code!=='EACCES')throw e;s=await start(path.join(downloadDir,'asset-cache'),0,()=>data,srvOpts);}try{fs.writeFileSync(portFile,String(new URL(s.url).port));}catch{}server=s.server;assistant=s.assistant;
 ipcMain.on('read-state',e=>{try{e.returnValue=JSON.parse(fs.readFileSync(stateFile));}catch{e.returnValue={};}});
 ipcMain.handle('open-download-folder',async e=>{if(e.sender!==w.webContents)return;await shell.openPath(downloadDir);return downloadDir});
+let lastPickedSavePath='';
+ipcMain.handle('pick-save-path',async(e,defaultName)=>{
+  if(e.sender!==w.webContents)return{canceled:true};
+  const safeName=String(defaultName||'export.mp4').replace(/[\\/:*?"<>|]/g,'_');
+  const ext=path.extname(safeName).replace(/^\./,'').toLowerCase()||'mp4';
+  const res=await dialog.showSaveDialog(w,{
+    title:'选择导出视频保存位置',
+    defaultPath:path.join(app.getPath('downloads'),safeName),
+    filters:[{name:'视频文件',extensions:[ext,'mp4','webm']},{name:'所有文件',extensions:['*']}]
+  });
+  if(!res.canceled&&res.filePath)lastPickedSavePath=res.filePath;
+  return{canceled:!!res.canceled,filePath:res.filePath||''};
+});
+ipcMain.handle('save-picked-file',async(e,{filePath,bytes})=>{
+  if(e.sender!==w.webContents||!filePath||filePath!==lastPickedSavePath)return{ok:false,error:'无效保存路径'};
+  fs.mkdirSync(path.dirname(filePath),{recursive:true});
+  fs.writeFileSync(filePath,Buffer.from(bytes));
+  lastPickedSavePath='';
+  return{ok:true,filePath};
+});
 ipcMain.handle('open-assistant-folder',async(e,id)=>{if(e.sender!==w.webContents)return;const folder=assistant?.folder(id);if(folder)await shell.openPath(folder)});
 ipcMain.on('read-mode',e=>{e.returnValue=mode});
 ipcMain.on('write-state',(e,v)=>{const okSender=e.sender===w?.webContents||(companionWin&&!companionWin.isDestroyed()&&e.sender===companionWin.webContents);if(!okSender||!v||typeof v!=='object')return;let state={};try{state=JSON.parse(fs.readFileSync(stateFile));}catch{}const fixedKeys=new Set(['favorites','recent','overrides','home','homeMusic','updateNotice','anime4k','qualityPipeline','archiveBanner','moduleBanners','translationImportHistory','storySubtitleLanguage','interfaceFont','story-ai-connections','story-ai-draft','story-voice-settings','story-voice-profiles','story-material-moods','story-material-notes','idol-assistant-settings','idol-assistant-chat','producer_birthday','producer_bday_greeted_date']);for(const[k,val]of Object.entries(v)){if(!fixedKeys.has(k)&&!k.startsWith('shiny.'))continue;if(val===null){delete state[k];}else if(typeof val==='string'&&val.length<524288){state[k]=val;}}fs.writeFileSync(stateFile+'.tmp',JSON.stringify(state));fs.renameSync(stateFile+'.tmp',stateFile);});
@@ -110,13 +130,14 @@ ipcMain.handle('tts-pack-uninstall',async(e,opts)=>s.packTts?await s.packTts.uni
 ipcMain.handle('set-fullscreen',async(e,flag)=>{
   if(!w||w.isDestroyed())return false;
   const target=!!flag;
+  try{w.setFullScreenable(true);}catch{}
   if(w.isFullScreen()===target)return target;
-  try{if(target&&w.isMinimized())w.restore();w.setFullScreenable(true);}catch{}
+  try{if(target&&w.isMinimized())w.restore();}catch{}
   return await new Promise(resolve=>{
     const ev=target?'enter-full-screen':'leave-full-screen';
     let done=false;
     const finish=()=>{if(done)return;done=true;clearTimeout(t);w.removeListener(ev,finish);resolve(!w.isDestroyed()&&w.isFullScreen());};
-    const t=setTimeout(finish,320);
+    const t=setTimeout(finish,1000);
     w.once(ev,finish);
     w.setFullScreen(target);
   });

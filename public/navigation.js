@@ -304,6 +304,11 @@
       } else if (e.data.type === 'shiny-shell-visibility') {
         const active = !!e.data.active;
         try {
+          document.querySelectorAll('iframe').forEach(fr => {
+            try { fr.contentWindow?.postMessage({ type: 'shiny-shell-visibility', active }, location.origin); } catch {}
+          });
+        } catch {}
+        try {
           if (window.homeStage?.app?.ticker) {
             if (active) {
               if (typeof window.homeStage.app.render === 'function') window.homeStage.app.render();

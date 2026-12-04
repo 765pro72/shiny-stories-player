@@ -248,7 +248,7 @@ function showMedia(item,type){
       const data=res['pm_'+token]?.spineData;
       if(!data){$('#cardMediaStatus').textContent='UR 动态插画加载失败';return;}
       const isLt=document.documentElement.dataset.joytrans==='1'||document.documentElement.dataset.android==='1';
-      const w=Math.max(640,pmHost.clientWidth||840),h=Math.max(360,Math.round(w*9/16));
+      const w=1136,h=640;
       const app=new PIXI.Application({width:w,height:h,backgroundAlpha:0,antialias:!isLt,resolution:isLt?1.25:Math.min(2,window.devicePixelRatio||1.5),autoDensity:true});
       if(isLt)app.ticker.maxFPS=30;
       pmPixiApp=app;
@@ -259,13 +259,25 @@ function showMedia(item,type){
       const animName=anims.includes('wait')?'wait':anims[0];
       if(animName)spine.state.setAnimation(0,animName,true);
       try{spine.update(0.016);}catch{}
-      const b=spine.getLocalBounds();
-      const bw=Math.max(100,b.width||1136),bh=Math.max(100,b.height||640);
-      const scale=Math.min(w/bw,h/bh)*0.96;
-      spine.scale.set(scale);
-      spine.position.set(w/2-(b.x+bw/2)*scale,h/2-(b.y+bh/2)*scale);
+      const dw=Number(spine.spineData.width)||0,dh=Number(spine.spineData.height)||0;
+      if(dw>=400&&dh>=240){
+        const scale=Math.min(w/dw,h/dh);
+        spine.scale.set(scale);
+        const sx=Number(spine.spineData.x)||0,sy=Number(spine.spineData.y)||0;
+        spine.position.set(w/2-(sx+dw/2)*scale,h/2-(sy+dh/2)*scale);
+      }else{
+        spine.position.set(w/2,h/2);
+      }
       app.stage.addChild(spine);
-      $('#cardMediaStatus').textContent=`${item.label} · 官方 UR 原生 Spine 动态插画`;
+      let pmZoom=1;
+      const applyPmZoom=z=>{pmZoom=Math.max(0.5,Math.min(3,Number(z)||1));app.view.style.transformOrigin='center center';app.view.style.transform=`scale(${pmZoom})`;const lbl=$('#zoomLabel');if(lbl)lbl.textContent=Math.round(pmZoom*100)+'%';};
+      applyPmZoom(1);
+      const zOut=$('#zoomOut'),zIn=$('#zoomIn'),zFit=$('#zoomFit');
+      if(zOut)zOut.onclick=()=>applyPmZoom(pmZoom-0.2);
+      if(zIn)zIn.onclick=()=>applyPmZoom(pmZoom+0.2);
+      if(zFit)zFit.onclick=()=>applyPmZoom(1);
+      pmHost.onwheel=e=>{e.preventDefault();applyPmZoom(pmZoom+(e.deltaY<0?0.12:-0.12));};
+      $('#cardMediaStatus').textContent=`${item.label} · 官方 UR 原生 Spine 动态插画（滚轮或 +/- 可缩放）`;
     });
     loader.onError.add(()=>{if(token===pmLoadSerial)$('#cardMediaStatus').textContent='UR 动态插画在线加载失败，请重试';});
   }
@@ -286,7 +298,9 @@ function showMedia(item,type){
     const applyMovieAudio=()=>{
       if(activeMovie!==movie||!$('#cardDetail').open)return;
       const voiceInfo=cardVoiceIndex?.get(String(card.id));
-      const voiceEntry=voiceInfo?.[vKind]||(isCostume?voiceInfo?.gasha:null);
+      const voiceEntry=vKind==='awake'
+        ?(voiceInfo?.awake||voiceInfo?.awake_step_4||voiceInfo?.awake_step_3||voiceInfo?.awake_step_2||voiceInfo?.awake_step_1||null)
+        :(voiceInfo?.gasha||null);
       const audioInfo=cardMovieAudioIndex?.[movieId]||null;
       const sePath=audioInfo?.se||(/^\d{8,}$/.test(movieId)?`sounds/se/event/${movieId}.m4a`:'');
       const voicePath=voiceEntry?.key||'';
@@ -374,7 +388,8 @@ async function downloadCurrentMovie(){
     const id=String(item.path).split('/').pop().replace(/\.mp4$/i,'');
     const kind=item.kind==='awake'?'awake':'gasha';
     const info=cardMovieAudioIndex?.[id];
-    const voice=cardVoiceIndex?.get(String(current?.id))?.[kind];
+    const vi=cardVoiceIndex?.get(String(current?.id));
+    const voice=kind==='awake'?(vi?.awake||vi?.awake_step_4||vi?.awake_step_3||vi?.awake_step_2||vi?.awake_step_1):vi?.gasha;
     for(const p of [info?.se,info?.bgm,voice?.key])if(typeof p==='string'&&p)keys.push(p);
   }
   const b=$('#downloadMovie');await window.downloadResources([...new Set(keys)],b);
@@ -767,12 +782,19 @@ async function exportMovieInBrowser(payload,onProgress){
 btnExportMovie.onclick=async()=>{
   const info=currentMovieExportInfo;
   if(!info?.moviePath)return;
+  const sigCfg=window.cardSignatureOverlay?.getConfig?.()||null;
+  const baseName=`${current?.name||current?.id||'card'}-${activeMediaKind||'movie'}${sigCfg?'-signed':''}`.replace(/[\\/:*?"<>|]/g,'_');
+  const dsk=window.desktop||window.parent?.desktop;
+  let desktopSavePath='';
+  if(dsk?.pickSavePath){
+    const pick=await dsk.pickSavePath(baseName+'.mp4');
+    if(!pick||pick.canceled||!pick.filePath)return;
+    desktopSavePath=pick.filePath;
+  }
   const origText=btnExportMovie.textContent;
   btnExportMovie.disabled=true;
   btnExportMovie.textContent='🎬 正在合成视频…';
   $('#cardMediaStatus').textContent='正在合成视频、声音与签名，请稍候…';
-  const sigCfg=window.cardSignatureOverlay?.getConfig?.()||null;
-  const baseName=`${current?.name||current?.id||'card'}-${activeMediaKind||'movie'}${sigCfg?'-signed':''}`.replace(/[\\/:*?"<>|]/g,'_');
   const payload={
     moviePath:info.moviePath,
     voicePath:cardVoiceEnabled?info.voicePath:'',
@@ -783,6 +805,37 @@ btnExportMovie.onclick=async()=>{
     filename:baseName+'.mp4',
     signature:sigCfg
   };
+  const deliverBlob=async(blob,ext)=>{
+    if(desktopSavePath&&dsk?.savePickedFile){
+      let targetPath=desktopSavePath;
+      if(ext==='webm'&&/\.mp4$/i.test(targetPath)){
+        targetPath=targetPath;
+      }
+      const buf=new Uint8Array(await blob.arrayBuffer());
+      const saved=await dsk.savePickedFile(targetPath,buf);
+      if(saved?.ok){
+        $('#cardMediaStatus').textContent=`✓ 已导出合成视频：${saved.filePath}`;
+        return;
+      }
+    }
+    const fname=`${baseName}.${ext}`;
+    if(typeof window.showSaveFilePicker==='function'){
+      try{
+        const handle=await window.showSaveFilePicker({suggestedName:fname,types:[{description:'视频文件',accept:{'video/mp4':['.mp4'],'video/webm':['.webm']}}]});
+        const w=await handle.createWritable();
+        await w.write(blob);
+        await w.close();
+        $('#cardMediaStatus').textContent=`✓ 已导出合成视频：${handle.name||fname}（已保存至所选位置）`;
+        return;
+      }catch(e){if(e?.name==='AbortError'){$('#cardMediaStatus').textContent='已取消导出';return;}}
+    }
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement('a');
+    a.href=url;a.download=fname;
+    document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),4000);
+    $('#cardMediaStatus').textContent=`✓ 已导出合成视频：${fname}（已保存到系统默认“下载”文件夹）`;
+  };
   try{
     const res=await fetch('/api/card-export-movie',{
       method:'POST',
@@ -791,12 +844,7 @@ btnExportMovie.onclick=async()=>{
     });
     if(res.ok){
       const blob=await res.blob();
-      const url=URL.createObjectURL(blob);
-      const a=document.createElement('a');
-      a.href=url;a.download=baseName+'.mp4';
-      document.body.append(a);a.click();a.remove();
-      setTimeout(()=>URL.revokeObjectURL(url),4000);
-      $('#cardMediaStatus').textContent=`✓ 已导出合成视频：${baseName}.mp4`;
+      await deliverBlob(blob,'mp4');
       return;
     }
     const errJson=await res.json().catch(()=>({}));
@@ -804,12 +852,7 @@ btnExportMovie.onclick=async()=>{
       const out=await exportMovieInBrowser(payload,pct=>{
         btnExportMovie.textContent=`🎬 浏览器合成 ${pct}%…`;
       });
-      const url=URL.createObjectURL(out.blob);
-      const a=document.createElement('a');
-      a.href=url;a.download=`${baseName}.${out.ext}`;
-      document.body.append(a);a.click();a.remove();
-      setTimeout(()=>URL.revokeObjectURL(url),4000);
-      $('#cardMediaStatus').textContent=`✓ 已导出合成视频：${baseName}.${out.ext}`;
+      await deliverBlob(out.blob,out.ext);
       return;
     }
     throw new Error(errJson.error||`HTTP ${res.status}`);
