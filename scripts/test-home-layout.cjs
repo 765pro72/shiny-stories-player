@@ -11,13 +11,15 @@ assert.equal(shortPlace.scale,tallPlace.scale,'characters share one camera scale
 assert.ok(tallPlace.top<shortPlace.top,'native model bounds retain authored height differences');
 assert.equal(shortPlace.bottom,tallPlace.bottom,'feet align to a common ground line');
 
-const modes={short:[1.5,210],middle:[1,0],long:[.7,-200],super_long:[.65,-160]};
+const modes={short:[1.45,215],middle:[1,8],long:[.82,4],super_long:[.72,4]};
 for(const [name,[ratio,offset]] of Object.entries(modes)){
   assert.equal(HomeLayout.distances[name].scale,ratio,`${name} official zoom scale`);
   assert.equal(HomeLayout.distances[name].offset,offset,`${name} official camera offset`);
   const placed=HomeLayout.place(short,0,2,viewport,name,scale*ratio);
   assert.equal(placed.distance,name);
-  assert.equal(placed.bottom,HomeLayout.frame(viewport.width,viewport.height).top+HomeLayout.frame(viewport.width,viewport.height).height+14+offset);
+  const f=HomeLayout.frame(viewport.width,viewport.height);
+  assert.equal(placed.bottom,f.top+f.height+14+offset);
+  assert.ok(placed.bottom>=f.top+f.height,`${name} feet never float above bottom edge`);
 }
 assert.equal(HomeLayout.distanceForCount(1),'short');
 assert.equal(HomeLayout.distanceForCount(2),'middle');

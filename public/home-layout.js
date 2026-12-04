@@ -2,10 +2,10 @@
    Character bounds stay native; one shared camera scale preserves authored height differences. */
 (function (scope) {
  const distances = {
-  short: {scale:1.5, offset:210},
-  middle: {scale:1, offset:0},
-  long: {scale:.7, offset:-200},
-  super_long: {scale:.65, offset:-160}
+  short: {scale:1.45, offset:215},
+  middle: {scale:1, offset:8},
+  long: {scale:.82, offset:4},
+  super_long: {scale:.72, offset:4}
  };
  const spans = {1:0,2:330,3:520,4:660,5:760};
  const targetHeight = .81;
@@ -22,7 +22,7 @@
   const effectiveScale=Number.isFinite(Number(scale))&&Number(scale)>0?Number(scale):sharedScale([bounds],viewport,distance);
   const lift=Number(zoom.offset)||0;
   const baseline=v.top+v.height+14+lift;
-  const span=Math.min(spans[count],v.width*.78),center=568+(count===1?0:(slot/(count-1)-.5)*span);
+  const span=Math.min(spans[count],v.width*(distance==='short'?.84:.78)),center=568+(count===1?0:(slot/(count-1)-.5)*span);
   const y=baseline-(bounds.y+bounds.height)*effectiveScale;
   return{x:center-(bounds.x+bounds.width/2)*effectiveScale,y,scale:effectiveScale,center,top:y+bounds.y*effectiveScale,bottom:baseline,distance};
  }

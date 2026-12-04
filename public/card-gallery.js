@@ -223,7 +223,8 @@ function showMedia(item,type){
   if(cardBgmAudio){cardBgmAudio.pause();cardBgmAudio.removeAttribute('src');}
   currentMovieIsCostume=false;currentMovieHasBgm=false;currentMovieExportInfo=null;
   activeMedia=type==='image'?item:null;activeMediaType=type;activeMediaKind=item?.kind||'';
-  $('.card-media-tools').hidden=type==='pm_spine';$('.card-media-tools').dataset.kind=type==='image'?'image':'video';$('#cardImageViewport').hidden=type!=='image';$('#downloadMovie').hidden=type!=='movie';
+  $('.card-media-tools').hidden=false;$('.card-media-tools').dataset.kind=(type==='image'||type==='pm_spine')?'image':'video';$('#cardImageViewport').hidden=type!=='image';$('#downloadMovie').hidden=type!=='movie';
+  if($('#saveCard'))$('#saveCard').hidden=type!=='image';
   if(btnExportMovie)btnExportMovie.hidden=(type!=='movie'&&type!=='pm_movie');
   setCardZoom(1);
   activeMovieItem=type==='movie'?item:null;
@@ -252,15 +253,21 @@ function showMedia(item,type){
       const app=new PIXI.Application({width:w,height:h,backgroundAlpha:0,antialias:!isLt,resolution:isLt?1.25:Math.min(2,window.devicePixelRatio||1.5),autoDensity:true});
       if(isLt)app.ticker.maxFPS=30;
       pmPixiApp=app;
+      pmHost.style.overflow='hidden';
       pmHost.replaceChildren(app.view);
-      app.view.style.width='100%';app.view.style.height='100%';app.view.style.objectFit='contain';
+      app.view.style.width='100%';app.view.style.height='100%';app.view.style.objectFit='contain';app.view.style.transformOrigin='center center';
       const spine=new PIXI.spine.Spine(data);
       const anims=(spine.spineData.animations||[]).map(a=>a.name);
       const animName=anims.includes('wait')?'wait':anims[0];
       if(animName)spine.state.setAnimation(0,animName,true);
       try{spine.update(0.016);}catch{}
       const dw=Number(spine.spineData.width)||0,dh=Number(spine.spineData.height)||0;
-      if(dw>=400&&dh>=240){
+      if(dw>=3000){
+        const FW=5810,FH=3328;
+        const scale=Math.max(w/FW,h/FH);
+        spine.scale.set(scale);
+        spine.position.set((w-FW*scale)/2,(h-FH*scale)/2);
+      }else if(dw>=400&&dh>=240){
         const scale=Math.min(w/dw,h/dh);
         spine.scale.set(scale);
         const sx=Number(spine.spineData.x)||0,sy=Number(spine.spineData.y)||0;
@@ -269,15 +276,9 @@ function showMedia(item,type){
         spine.position.set(w/2,h/2);
       }
       app.stage.addChild(spine);
-      let pmZoom=1;
-      const applyPmZoom=z=>{pmZoom=Math.max(0.5,Math.min(3,Number(z)||1));app.view.style.transformOrigin='center center';app.view.style.transform=`scale(${pmZoom})`;const lbl=$('#zoomLabel');if(lbl)lbl.textContent=Math.round(pmZoom*100)+'%';};
-      applyPmZoom(1);
-      const zOut=$('#zoomOut'),zIn=$('#zoomIn'),zFit=$('#zoomFit');
-      if(zOut)zOut.onclick=()=>applyPmZoom(pmZoom-0.2);
-      if(zIn)zIn.onclick=()=>applyPmZoom(pmZoom+0.2);
-      if(zFit)zFit.onclick=()=>applyPmZoom(1);
-      pmHost.onwheel=e=>{e.preventDefault();applyPmZoom(pmZoom+(e.deltaY<0?0.12:-0.12));};
-      $('#cardMediaStatus').textContent=`${item.label} · 官方 UR 原生 Spine 动态插画（滚轮或 +/- 可缩放）`;
+      setCardZoom(1);
+      pmHost.onwheel=e=>{e.preventDefault();setCardZoom(cardZoom+(e.deltaY<0?0.15:-0.15));};
+      $('#cardMediaStatus').textContent=`${item.label} · 官方 UR 原生 Spine 动态插画（滚轮或 −/＋ 可缩放）`;
     });
     loader.onError.add(()=>{if(token===pmLoadSerial)$('#cardMediaStatus').textContent='UR 动态插画在线加载失败，请重试';});
   }
@@ -394,7 +395,7 @@ async function downloadCurrentMovie(){
   }
   const b=$('#downloadMovie');await window.downloadResources([...new Set(keys)],b);
 }
-function setCardZoom(value){cardZoom=Math.min(4,Math.max(.5,value));$('#fullCard').style.setProperty('--card-zoom',cardZoom);$('#cardZoomValue').textContent=Math.round(cardZoom*100)+'%';window.cardUpscale?.setZoom(cardZoom)}
+function setCardZoom(value){cardZoom=Math.min(4,Math.max(.5,value));$('#fullCard').style.setProperty('--card-zoom',cardZoom);$('#cardZoomValue').textContent=Math.round(cardZoom*100)+'%';const pmCanvas=$('#cardPictureMotionHost canvas');if(pmCanvas){pmCanvas.style.transformOrigin='center center';pmCanvas.style.transform=`scale(${cardZoom})`;}window.cardUpscale?.setZoom(cardZoom)}
 function saveCurrentCard(){
   if(!activeMedia)return;
   const baseName=`${current?.name||current?.id||'card'}-${activeMedia.label||activeMedia.kind}`.replace(/[\\/:*?"<>|]/g,'_');

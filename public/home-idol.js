@@ -17,7 +17,54 @@
  window.ShinyAnime4K?.attach(app,{fill:true});
  const qualitySettings=document.createElement('section');$('#wardrobeClose').before(qualitySettings);window.ShinyAnime4K?.mountControl(qualitySettings,{detailed:true});
  const fpsRow=document.createElement('label');fpsRow.style.marginTop='8px';fpsRow.textContent='立绘刷新率（Spine 原生插值）';const fpsSel=document.createElement('select');fpsSel.id='spineFpsSelect';fpsSel.innerHTML='<option value="auto">跟随屏幕高刷（60 / 120 / 144Hz）</option><option value="60">标准 60fps</option><option value="30">省电 30fps（卓易通推荐）</option>';fpsSel.value=localStorage.getItem('shiny.spineFps')||(isJoyTrans?'30':isMobile?'60':'auto');fpsSel.onchange=()=>{localStorage.setItem('shiny.spineFps',fpsSel.value);window.desktop?.saveState?.({'shiny.spineFps':fpsSel.value});applySpineFps(fpsSel.value);};fpsRow.append(fpsSel);qualitySettings.append(fpsRow);
- const idleRow=document.createElement('label');idleRow.style.marginTop='8px';idleRow.textContent='自动语音间隔';const idleSel=document.createElement('select');idleSel.id='idleIntervalSelect';idleSel.innerHTML='<option value="0">默认节奏（18~26 秒）</option><option value="60">每 1 分钟</option><option value="180">每 3 分钟</option><option value="300">每 5 分钟</option><option value="480">每 8 分钟</option><option value="600">每 10 分钟</option><option value="-1">关闭自动语音（仅点击说话）</option>';idleSel.value=String(Number.isFinite(Number(prefs.idleIntervalSec))?Number(prefs.idleIntervalSec):0);idleSel.onchange=()=>{prefs.idleIntervalSec=Number(idleSel.value)||0;prefs.idle=prefs.idleIntervalSec>=0;save();scheduleOfficialIdleTalk(false);};idleRow.append(idleSel);qualitySettings.append(idleRow);
+ const idleSel=$('#idleIntervalSelect'),idleCustomWrap=$('#idleCustomWrap'),idleVal=$('#idleCustomValue'),idleUnit=$('#idleCustomUnit'),chkIdleCompat=$('#idleTalk');
+ const IDLE_PRESETS=new Set([0,60,180,300,480,600,-1]);
+ const syncIdleUI=()=>{
+  const raw=prefs.idle===false?-1:(Number.isFinite(Number(prefs.idleIntervalSec))?Number(prefs.idleIntervalSec):0);
+  if(chkIdleCompat)chkIdleCompat.checked=raw>=0;
+  if(!idleSel)return;
+  if(IDLE_PRESETS.has(raw)){
+   idleSel.value=String(raw);
+   if(idleCustomWrap)idleCustomWrap.style.display='none';
+  }else{
+   idleSel.value='custom';
+   if(idleCustomWrap)idleCustomWrap.style.display='flex';
+   const useMin=raw>=60&&raw%60===0;
+   if(idleUnit)idleUnit.value=useMin?'min':'sec';
+   if(idleVal)idleVal.value=String(useMin?Math.round(raw/60):Math.max(5,Math.round(raw)));
+  }
+ };
+ const applyIdleSec=(sec)=>{
+  const n=sec<0?-1:(sec===0?0:Math.max(5,Math.min(3600,Math.round(sec))));
+  prefs.idleIntervalSec=n;
+  prefs.idle=n>=0;
+  if(chkIdleCompat)chkIdleCompat.checked=prefs.idle;
+  save();
+  scheduleOfficialIdleTalk(false);
+  window.homeMulti?.rescheduleConversation?.();
+ };
+ if(idleSel){
+  syncIdleUI();
+  idleSel.onchange=()=>{
+   if(idleSel.value==='custom'){
+    if(idleCustomWrap)idleCustomWrap.style.display='flex';
+    const v=Math.max(1,Number(idleVal?.value)||5);
+    const mult=idleUnit?.value==='sec'?1:60;
+    applyIdleSec(v*mult);
+   }else{
+    if(idleCustomWrap)idleCustomWrap.style.display='none';
+    applyIdleSec(Number(idleSel.value)||0);
+   }
+  };
+  const onCustom=()=>{
+   if(idleSel.value!=='custom')return;
+   const v=Math.max(1,Number(idleVal?.value)||5);
+   const mult=idleUnit?.value==='sec'?1:60;
+   applyIdleSec(v*mult);
+  };
+  idleVal?.addEventListener('change',onCustom);
+  idleUnit?.addEventListener('change',onCustom);
+ }
  // Idle clips contain an intro and a loop_start event. Narrow the animation
  // range at that event, before the runtime renders a frame from the intro again.
  function installIdleLoop(m){m.state.addListener({event(entry,event){if(entry.trackIndex!==0||!entry.loop||!entry.animation.name.startsWith('wait')||event.data?.name!=='loop_start'||entry.animationStart>0)return;const start=event.time;if(start<=0||start>=entry.animationEnd)return;entry.animationStart=start;entry.trackTime=0;entry.trackLast=0;entry.nextTrackLast=0;entry.animationLast=start;entry.nextAnimationLast=start}})}

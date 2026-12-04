@@ -1043,15 +1043,20 @@
     const ensureUrSpineList = async () => {
       if (afUrSpineList) return afUrSpineList;
       try {
-        const res = await fetch('/data/official-extras.json');
-        const ex = await res.json();
+        const [resEx, resCards] = await Promise.all([
+          fetch('/data/official-extras.json'),
+          fetch('/data/card-media.json').catch(() => null)
+        ]);
+        const ex = await resEx.json();
+        const cards = resCards && resCards.ok ? await resCards.json().catch(() => []) : [];
+        const nameById = new Map((Array.isArray(cards) ? cards : []).map(c => [String(c.id), c.name]));
         const list = [];
         for (const group of [ex?.pictureMotions?.idols, ex?.pictureMotions?.support]) {
           for (const item of (group || [])) {
             if (item?.spine) {
               list.push({
                 url: '/asset-original/' + item.spine,
-                name: item.name || 'UR 动态插画',
+                name: item.name || nameById.get(String(item.id)) || 'UR 动态插画',
                 storyKey: storyByCardId.get(String(item.id)) || ''
               });
             }
@@ -1547,6 +1552,9 @@
             const app = new window.PIXI.Application({ width: 1136, height: 640, backgroundAlpha: 0, antialias: !isLt, resolution: isLt ? 1.25 : Math.min(2, window.devicePixelRatio || 1.5), autoDensity: true });
             if (isLt) app.ticker.maxFPS = 30;
             host._pixiApp = app;
+            app.view.style.width = '100%';
+            app.view.style.height = '100%';
+            app.view.style.objectFit = 'cover';
             host.appendChild(app.view);
             const spine = new window.PIXI.spine.Spine(data);
             const anims = (spine.spineData.animations || []).map(a => a.name);
@@ -1554,7 +1562,12 @@
             if (animName) spine.state.setAnimation(0, animName, true);
             try { spine.update(0.016); } catch {}
             const dw = Number(spine.spineData.width) || 0, dh = Number(spine.spineData.height) || 0;
-            if (dw >= 400 && dh >= 240) {
+            if (dw >= 3000) {
+              const FW = 5810, FH = 3328;
+              const scale = Math.max(1136 / FW, 640 / FH);
+              spine.scale.set(scale);
+              spine.position.set((1136 - FW * scale) / 2, (640 - FH * scale) / 2);
+            } else if (dw >= 400 && dh >= 240) {
               const scale = Math.min(1136 / dw, 640 / dh);
               spine.scale.set(scale);
               const sx = Number(spine.spineData.x) || 0, sy = Number(spine.spineData.y) || 0;

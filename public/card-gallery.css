@@ -237,6 +237,21 @@ html[data-theme="dark"] .cg-comics-btn {
   border-color: transparent;
   background: transparent;
 }
+#cardPictureMotionHost {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 70vh;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #060913;
+  border-radius: 14px;
+}
+#cardPictureMotionHost[hidden] {
+  display: none !important;
+}
+
 .card-sign-controls {
   display: inline-flex;
   align-items: center;
