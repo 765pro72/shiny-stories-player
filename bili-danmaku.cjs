@@ -95,16 +95,76 @@ function parseBvidInput(input) {
   return { bvid: bvMatch[0], page };
 }
 
-async function fetchJsonWithTimeout(url, ms = 12000) {
+async function fetchJsonWithTimeout(url, ms = 12000, extraHeaders = {}) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), ms);
   try {
-    const res = await fetch(url, { headers: BILI_HEADERS, signal: ac.signal });
+    const res = await fetch(url, { headers: { ...BILI_HEADERS, ...extraHeaders }, signal: ac.signal });
     if (!res.ok) throw Error(`HTTP ${res.status}`);
     return await res.json();
   } finally {
     clearTimeout(timer);
   }
+}
+
+let cachedBuvid = { cookie: '', at: 0 };
+async function getPublicBuvidCookie() {
+  if (cachedBuvid.cookie && (Date.now() - cachedBuvid.at) < 6 * 3600 * 1000) {
+    return cachedBuvid.cookie;
+  }
+  try {
+    const j = await fetchJsonWithTimeout('https://api.bilibili.com/x/frontend/finger/spi', 6000);
+    const b3 = j?.data?.b_3;
+    const b4 = j?.data?.b_4;
+    if (b3) {
+      const cookie = b4 ? `buvid3=${b3}; buvid4=${b4}` : `buvid3=${b3}`;
+      cachedBuvid = { cookie, at: Date.now() };
+      return cookie;
+    }
+  } catch {}
+  return cachedBuvid.cookie || '';
+}
+
+function decodeHtmlEntities(s) {
+  return String(s || '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .trim();
+}
+
+function parseBiliDurationText(dur) {
+  if (typeof dur === 'number' && Number.isFinite(dur)) return Math.max(0, Math.round(dur));
+  const parts = String(dur || '').trim().split(':').map(Number);
+  if (parts.length === 2 && parts.every(Number.isFinite)) return parts[0] * 60 + parts[1];
+  if (parts.length === 3 && parts.every(Number.isFinite)) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return 0;
+}
+
+async function searchBiliVideos(keyword, limit = 8) {
+  const q = String(keyword || '').trim();
+  if (!q) return [];
+  const cookie = await getPublicBuvidCookie();
+  const url = `https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent(q)}&page=1`;
+  const j = await fetchJsonWithTimeout(url, 9000, cookie ? { Cookie: cookie } : {});
+  if (j?.code !== 0) return [];
+  const list = Array.isArray(j?.data?.result) ? j.data.result : [];
+  return list
+    .filter(item => item && item.bvid)
+    .slice(0, limit)
+    .map(item => ({
+      bvid: item.bvid,
+      title: decodeHtmlEntities(item.title),
+      author: String(item.author || '').trim(),
+      play: Number(item.play) || 0,
+      danmaku: Number(item.danmaku ?? item.video_review) || 0,
+      duration: parseBiliDurationText(item.duration),
+      durationText: typeof item.duration === 'string' ? item.duration : '',
+      pubdate: Number(item.pubdate) || 0
+    }));
 }
 
 async function fetchBiliView(bvid) {
@@ -480,7 +540,7 @@ async function refreshBatchDanmaku({
   return { checked, updated, added };
 }
 
-const DM_T2S = {'檻':'槛','報':'报','黒':'黑','絆':'绊','環':'环','樣':'样','體':'体','戀':'恋','緣':'缘','個':'个','時':'时','間':'间','達':'达','進':'进','來':'来','會':'会','後':'后','髮':'发','髪':'发','點':'点','線':'线','邊':'边','聲':'声','顔':'颜','顏':'颜','變':'变','樂':'乐','園':'园','區':'区','難':'难','關':'关','係':'系','繰':'缲','歸':'归','處':'处','麼':'么','們':'们','戲':'戏','節':'节','誕':'诞','傷':'伤','夢':'梦','遙':'遥','遠':'远','畫':'画','寫':'写','實':'实','現':'现','場':'场','劇':'剧','讀':'读','書':'书','話':'话','語':'语','說':'说','誰':'谁','錢':'钱','廣':'广','從':'从','對':'对','帶':'带','幾':'几','當':'当','讓':'让','還':'还','這':'这','過':'过','運':'运','靜':'静','響':'响','魚':'鱼','鳥':'鸟','麗':'丽','黃':'黄','賀':'贺','櫻':'樱','樹':'树','葉':'叶','紅':'红','綠':'绿','藍':'蓝','銀':'银','鋼':'钢','鐵':'铁','車':'车','馬':'马','淚':'泪','涙':'泪'};
+const DM_T2S = {'檻':'槛','報':'报','黒':'黑','絆':'绊','環':'环','樣':'样','體':'体','戀':'恋','緣':'缘','個':'个','時':'时','間':'间','達':'达','進':'进','來':'来','會':'会','後':'后','髮':'发','髪':'发','點':'点','線':'线','邊':'边','聲':'声','顔':'颜','顏':'颜','變':'变','樂':'乐','園':'园','區':'区','難':'难','關':'关','係':'系','繰':'缲','歸':'归','處':'处','麼':'么','們':'们','戲':'戏','節':'节','誕':'诞','傷':'伤','夢':'梦','遙':'遥','遠':'远','畫':'画','寫':'写','實':'实','現':'现','場':'场','劇':'剧','讀':'读','書':'书','話':'话','語':'语','說':'说','誰':'谁','錢':'钱','廣':'广','從':'从','對':'对','帶':'带','幾':'几','當':'当','讓':'让','還':'还','這':'这','過':'过','運':'运','靜':'静','響':'响','魚':'鱼','鳥':'鸟','麗':'丽','黃':'黄','賀':'贺','櫻':'樱','樹':'树','葉':'叶','紅':'红','綠':'绿','藍':'蓝','銀':'银','鋼':'钢','鐵':'铁','車':'车','馬':'马','淚':'泪','涙':'泪','風':'风','織':'织','宮':'宫','岡':'冈','鐘':'钟','瀬':'濑','穂':'穗','結':'结','華':'华','霧':'雾','沢':'泽','優':'优','愛':'爱','倉':'仓','鳩':'鸠','雛':'雏','緋':'绯','円':'圆','鈴':'铃','聖':'圣'};
 function normMatchTitle(s) {
   return String(s || '')
     .replace(/[\u4e00-\u9fff]/g, c => DM_T2S[c] || c)
@@ -578,22 +638,431 @@ function alignConcatenatedDanmaku({ episodes, cacheRoots = [], bvid, cid, page =
   return { ratio, confidence, totalConcatSec, byKey };
 }
 
-async function searchBiliVideoFallback(keyword) {
-  const q = String(keyword || '').trim();
-  if (!q) return null;
+function getCanonicalGroupName(storyMeta) {
+  return String(storyMeta?.group || storyMeta?.originalGroup || '').trim();
+}
+
+function isGenericChapterGroup(groupName) {
+  return /^(W\.I\.N\.G|G\.R\.A\.D|S\.T\.E\.P|Landing Point|粉丝感谢祭|ファン感謝祭|Morning|约定|节日剧情)/i.test(String(groupName || '').trim());
+}
+
+function hasSpecificIdol(storyMeta) {
+  const idol = String(storyMeta?.idol || '').trim();
+  return idol.length >= 2 && !/283活动剧情|全员|活动剧情|off|众人/.test(idol);
+}
+
+function findMatchingGuideLinks(storyMeta, guideLinks) {
+  const groupName = getCanonicalGroupName(storyMeta);
+  const origGroup = String(storyMeta?.originalGroup || '').trim();
+  const titleName = String(storyMeta?.title || '').trim();
+  const idolName = String(storyMeta?.idol || '').trim();
+
+  const groupNorm = normMatchTitle(groupName);
+  const origGroupNorm = normMatchTitle(origGroup);
+  const titleNorm = normMatchTitle(titleName);
+  const idolNorm = normMatchTitle(idolName);
+  const specificIdol = hasSpecificIdol(storyMeta);
+  const genericGroup = isGenericChapterGroup(groupName);
+
+  const targets = [...new Set([groupNorm, origGroupNorm, titleNorm].filter(s => s.length >= 3))];
+  const groupTargets = [...new Set([groupNorm, origGroupNorm].filter(s => s.length >= 3))];
+  const matches = [];
+
+  for (const lk of guideLinks || []) {
+    const secRaw = String(lk.section || '');
+    if (/棱镜之歌|Song for Prism|シャニソン/i.test(secRaw)) continue;
+    const lt = normMatchTitle(lk.text || lk.lineText || '');
+    if (!lt) continue;
+    const secNorm = normMatchTitle(secRaw);
+    const secHasIdol = specificIdol && secNorm.includes(idolNorm);
+
+    if (genericGroup) {
+      if (!secHasIdol) continue;
+      if (!groupTargets.some(t => lt === t || lt.includes(t) || t.includes(lt))) continue;
+      matches.push({ lk, score: 100 });
+    } else {
+      const exact = targets.some(t => lt === t);
+      const partial = !exact && targets.some(t => t.length >= 4 && (lt.includes(t) || t.includes(lt)));
+      if (!exact && !partial) continue;
+      const score = (secHasIdol ? 50 : 0) + (exact ? 20 : 10);
+      matches.push({ lk, score });
+    }
+  }
+
+  matches.sort((a, b) => b.score - a.score);
+  return matches.map(m => m.lk);
+}
+
+function storySortRank(row) {
+  const t = String(row?.title || '');
+  if (/序章|オープニング|prologue/i.test(t)) return 0;
+  const m = t.match(/第?\s*(\d+)\s*[话話]/);
+  if (m) return Number(m[1]);
+  if (/终章|終章|エンディング|epilogue/i.test(t)) return 999;
+  return 500;
+}
+
+function getOrderedSiblings(storyMeta, catalog) {
+  if (!storyMeta) return [];
+  const groupName = getCanonicalGroupName(storyMeta);
+  const specificIdol = hasSpecificIdol(storyMeta);
+  const list = (catalog || []).filter(c => {
+    if (getCanonicalGroupName(c) !== groupName) return false;
+    if (specificIdol && c.idol !== storyMeta.idol) return false;
+    return true;
+  });
+  return list.sort((a, b) => storySortRank(a) - storySortRank(b) || a.key.localeCompare(b.key, undefined, { numeric: true }));
+}
+
+function getCandidateConcatSequences(storyMeta, catalog) {
+  const ordered = getOrderedSiblings(storyMeta, catalog);
+  const seqs = [];
+  if (ordered.length > 1) seqs.push(ordered);
+
+  const groupName = getCanonicalGroupName(storyMeta);
+  if (/^W\.I\.N\.G/i.test(groupName)) {
+    const byId = new Map();
+    for (const c of ordered) {
+      const m = c.key.match(/^produce_events\/(\d+)\.json$/);
+      if (m) byId.set(m[1], c);
+    }
+    const idM = storyMeta.key.match(/^produce_events\/(?:10|60|70)(\d{2})/);
+    if (idM) {
+      const xx = idM[1];
+      const pick = (ids) => ids.map(id => byId.get(id)).filter(Boolean);
+      const clearNoEp5 = pick([
+        `10${xx}00101`, `70${xx}00101`, `10${xx}00102`, `70${xx}00103`,
+        `10${xx}00103`, `70${xx}00105`, `10${xx}00104`, `70${xx}00107`,
+        `60${xx}00101`, `60${xx}00103`, `60${xx}00104`, `60${xx}00106`, `60${xx}00109`
+      ]);
+      const clearWithEp5 = [...clearNoEp5, ...pick([`10${xx}00105`])];
+      const mainTalkOnly = pick([`10${xx}00101`, `10${xx}00102`, `10${xx}00103`, `10${xx}00104`, `10${xx}00105`]);
+      const eventsOnly = ordered.filter(c => c.key.startsWith('produce_events/'));
+      for (const s of [clearNoEp5, clearWithEp5, mainTalkOnly, eventsOnly]) {
+        if (s.length > 1 && s.some(x => x.key === storyMeta.key)) seqs.push(s);
+      }
+    }
+  }
+  return seqs;
+}
+
+async function selectBestSinglePConcat({ key, storyMeta, catalog, script, getScript, cacheRoots, bvid, cid, page, title, part, duration, xml }) {
+  const seqs = getCandidateConcatSequences(storyMeta, catalog);
+  const scriptCache = new Map([[key, script]]);
+  let best = null;
+  let bestDist = Infinity;
+
+  for (const seq of seqs) {
+    const episodes = [];
+    for (const sib of seq) {
+      let sc = scriptCache.get(sib.key);
+      if (sc === undefined) {
+        sc = await getScript(sib.key);
+        scriptCache.set(sib.key, sc || null);
+      }
+      if (Array.isArray(sc) && sc.length) episodes.push({ key: sib.key, script: sc });
+    }
+    if (episodes.length <= 1 || !episodes.some(e => e.key === key)) continue;
+    const concat = alignConcatenatedDanmaku({
+      episodes, cacheRoots, bvid, cid, page, title, part, duration, xml
+    });
+    const dist = Math.abs((concat.totalConcatSec / Math.max(1, duration)) - 1);
+    if (concat.confidence !== 'low' && dist < bestDist) {
+      best = concat;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
+async function searchBiliVideoFallback(storyMetaOrKeyword) {
+  const storyMeta = typeof storyMetaOrKeyword === 'object' && storyMetaOrKeyword ? storyMetaOrKeyword : null;
+  const q = storyMeta ? buildDefaultSearchQuery(storyMeta) : ('闪耀色彩 ' + String(storyMetaOrKeyword || '').trim());
+  if (!q || q === '闪耀色彩') return null;
+  const groupName = storyMeta ? getCanonicalGroupName(storyMeta) : '';
+  const idolNorm = storyMeta && hasSpecificIdol(storyMeta) ? normMatchTitle(storyMeta.idol) : '';
+  const genericGroup = storyMeta ? isGenericChapterGroup(groupName) : false;
+  const nq = normMatchTitle(groupName || storyMeta?.title || q);
   try {
-    const j = await fetchJsonWithTimeout(`https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent('闪耀色彩 ' + q)}&page=1`, 8000);
-    const list = j?.data?.result || [];
-    const nq = normMatchTitle(q);
-    for (const item of list.slice(0, 6)) {
-      const cleanT = String(item.title || '').replace(/<[^>]+>/g, '');
-      const nt = normMatchTitle(cleanT);
-      if (item.bvid && nq.length >= 3 && (nt.includes(nq) || nq.includes(nt))) {
-        return { bvid: item.bvid, title: cleanT };
+    const list = await searchBiliVideos(q, 8);
+    for (const item of list) {
+      if (!item.bvid) continue;
+      if (/Song for Prism|シャニソン|棱镜之歌|手办|实物|教学|教程|开箱|抽卡|MV|直拍|攻略/i.test(item.title)) continue;
+      const nt = normMatchTitle(item.title);
+      if (genericGroup && idolNorm) {
+        const chapKw = /wing/i.test(groupName) ? 'wing' : /grad/i.test(groupName) ? 'grad' : /step/i.test(groupName) ? 'step' : /landing/i.test(groupName) ? 'landing' : /感谢祭|感謝祭/.test(groupName) ? '感谢祭' : nq;
+        if (nt.includes(idolNorm) && nt.includes(chapKw)) return { bvid: item.bvid, title: item.title };
+      } else if (nq.length >= 3 && (nt.includes(nq) || nq.includes(nt))) {
+        return { bvid: item.bvid, title: item.title };
       }
     }
   } catch {}
   return null;
+}
+
+function buildDefaultSearchQuery(storyMeta) {
+  if (!storyMeta) return '闪耀色彩';
+  const groupName = getCanonicalGroupName(storyMeta);
+  const idolName = String(storyMeta.idol || '').trim();
+  const titleName = String(storyMeta.title || '').trim();
+  const clean = (s) => String(s || '').replace(/[【】「」『』（）()\[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!groupName || isGenericChapterGroup(groupName)) {
+    return clean(`闪耀色彩 ${hasSpecificIdol(storyMeta) ? idolName : ''} ${groupName || titleName}`);
+  }
+  return clean(`闪耀色彩 ${groupName}`);
+}
+
+async function listDanmakuCandidates({
+  key,
+  query = '',
+  catalog = [],
+  guideLinks = [],
+  danmakuRoots = [],
+  sourceMapFiles = [],
+  userDanmakuDir
+}) {
+  if (!isValidStoryKey(key)) throw Error('剧情编号无效');
+  const existing = readStoryDanmaku(key, [userDanmakuDir, ...danmakuRoots]);
+  const srcMap = readSourceMap(sourceMapFiles);
+  const storyMeta = (catalog || []).find(c => c.key === key) || null;
+  const groupName = getCanonicalGroupName(storyMeta);
+  const defaultQuery = buildDefaultSearchQuery(storyMeta);
+  const searchQuery = String(query || '').trim() || defaultQuery;
+  const searchTargets = [groupName, storyMeta?.originalGroup || '', storyMeta?.title || ''].map(normMatchTitle).filter(s => s.length >= 3);
+  const offline = process.env.SHINY_OFFLINE === '1';
+
+  const byBv = new Map();
+  const upsertCand = (bvid, patch) => {
+    if (!bvid) return;
+    const prev = byBv.get(bvid) || {
+      bvid,
+      title: '',
+      author: '',
+      play: 0,
+      danmaku: 0,
+      duration: 0,
+      page: 0,
+      part: '',
+      origin: 'search',
+      active: false
+    };
+    const next = { ...prev };
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined || v === null || v === '') continue;
+      if (k === 'active') next.active = Boolean(prev.active || v);
+      else if (k === 'origin') {
+        const rank = { active: 3, guide: 2, search: 1 };
+        if ((rank[v] || 0) >= (rank[prev.origin] || 0)) next.origin = v;
+      } else if (typeof v === 'number' && v === 0 && prev[k] > 0) {
+        continue;
+      } else if (!next[k] || k === 'danmaku' || k === 'play' || k === 'author' || k === 'duration' || k === 'title') {
+        next[k] = v;
+      }
+    }
+    byBv.set(bvid, next);
+  };
+
+  const activeSources = existing?.sources || srcMap[key] || [];
+  for (const s of activeSources) {
+    if (!s?.bvid) continue;
+    upsertCand(s.bvid, {
+      title: s.title || s.part || s.bvid,
+      part: s.part || '',
+      page: Number(s.page) || 1,
+      duration: Number(s.duration) || 0,
+      danmaku: Number(s.count) || 0,
+      origin: 'active',
+      active: true
+    });
+  }
+
+  const matchedLinks = findMatchingGuideLinks(storyMeta, guideLinks);
+  for (const lk of matchedLinks) {
+    const bvM = String(lk.url || '').match(/BV[0-9A-Za-z]{10}/);
+    const mlM = String(lk.url || '').match(/medialist\/detail\/ml(\d+)/i);
+    if (bvM) {
+      upsertCand(bvM[0], { title: lk.text || lk.lineText || bvM[0], origin: 'guide' });
+    } else if (mlM) {
+      let mlItems = null;
+      const mlCache = userDanmakuDir ? path.join(userDanmakuDir, '.ml-cache', `ml_${mlM[1]}.json`) : '';
+      try { if (mlCache && fs.existsSync(mlCache)) mlItems = JSON.parse(fs.readFileSync(mlCache, 'utf8')); } catch {}
+      if (!mlItems && !offline) {
+        try {
+          mlItems = await fetchBiliMedialist(mlM[1], 30);
+          if (mlCache) {
+            fs.mkdirSync(path.dirname(mlCache), { recursive: true });
+            fs.writeFileSync(mlCache, JSON.stringify(mlItems));
+          }
+        } catch {}
+      }
+      for (const it of mlItems || []) {
+        const nt = normMatchTitle(it.title || '');
+        if (searchTargets.some(t => nt.includes(t) || t.includes(nt))) {
+          upsertCand(it.bv_id, { title: it.title || it.bv_id, origin: 'guide', duration: Number(it.duration) || 0 });
+        }
+      }
+    }
+  }
+
+  if (!offline && searchQuery) {
+    try {
+      const searchHits = await searchBiliVideos(searchQuery, 10);
+      for (const hit of searchHits) {
+        upsertCand(hit.bvid, { ...hit, origin: 'search' });
+      }
+    } catch {}
+  }
+
+  const originWeight = { active: 3, guide: 2, search: 1 };
+  const candidates = [...byBv.values()].sort((a, b) => {
+    if (a.active !== b.active) return a.active ? -1 : 1;
+    const ow = (originWeight[b.origin] || 0) - (originWeight[a.origin] || 0);
+    if (ow !== 0) return ow;
+    return (b.danmaku || 0) - (a.danmaku || 0);
+  });
+
+  return {
+    key,
+    storyTitle: storyMeta?.title || '',
+    storyGroup: groupName,
+    defaultQuery,
+    searchQuery,
+    offline,
+    activeSources,
+    candidates
+  };
+}
+
+async function selectStoryDanmakuSource({
+  key,
+  bvid,
+  page = 0,
+  mode = 'replace',
+  save = true,
+  catalog = [],
+  cacheRoots = [],
+  danmakuRoots = [],
+  userDanmakuDir,
+  fetchScript = null
+}) {
+  if (!isValidStoryKey(key)) throw Error('剧情编号无效');
+  if (process.env.SHINY_OFFLINE === '1') throw Error('当前处于离线模式，无法在线抓取 B 站弹幕');
+
+  const rawInput = String(bvid || '').trim();
+  const parsed = parseBvidInput(rawInput);
+  if (!parsed) throw Error('请输入有效的 B 站 BV 号或视频链接');
+
+  const getScript = async (k) => {
+    let sc = loadLocalScript(k, cacheRoots);
+    if (!sc && typeof fetchScript === 'function') {
+      try { sc = await fetchScript(k); } catch {}
+    }
+    return sc;
+  };
+
+  const script = await getScript(key);
+  if (!Array.isArray(script) || !script.length) throw Error('未找到该剧情的脚本文件');
+
+  const view = await fetchBiliView(parsed.bvid);
+  const pages = Array.isArray(view.pages) ? view.pages : [];
+  if (!pages.length) throw Error('未找到对应的视频分 P');
+
+  const storyMeta = (catalog || []).find(c => c.key === key) || null;
+  const siblings = getOrderedSiblings(storyMeta, catalog);
+  const myIndex = Math.max(0, siblings.findIndex(s => s.key === key));
+
+  const explicitPage = Number(page) > 0
+    ? Number(page)
+    : (/[?&]p=(\d+)/i.test(rawInput) ? parsed.page : 0);
+
+  let chosenIdx = 0;
+  if (explicitPage > 0) {
+    chosenIdx = Math.min(pages.length - 1, Math.max(0, explicitPage - 1));
+  } else if (pages.length > 1) {
+    const ntTitle = normMatchTitle(storyMeta?.title || '');
+    chosenIdx = pages.findIndex(p => ntTitle.length >= 3 && normMatchTitle(p.part || '').includes(ntTitle));
+    if (chosenIdx < 0) {
+      chosenIdx = pages.findIndex((p, idx) => parseEpisodeOrder(p.part, idx, siblings.length || pages.length) === myIndex);
+      if (chosenIdx < 0 && myIndex < pages.length) chosenIdx = myIndex;
+    }
+    if (chosenIdx < 0 || chosenIdx >= pages.length) chosenIdx = 0;
+  }
+
+  const pg = pages[chosenIdx];
+  const xml = await fetchBiliDanmakuXml(pg.cid);
+  let aligned = null;
+
+  // For single-P multi-episode full videos when user didn't force a page, check best concatenated split
+  if (pages.length === 1 && explicitPage === 0 && siblings.length > 1) {
+    const singleTl = buildAutoPlayTimeline(script, cacheRoots);
+    const singleRatio = pg.duration > 0 ? (singleTl.totalSec / pg.duration) : 1;
+    if (singleRatio < 0.72) {
+      const bestConcat = await selectBestSinglePConcat({
+        key, storyMeta, catalog, script, getScript, cacheRoots, bvid: parsed.bvid, cid: pg.cid, page: 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml
+      });
+      if (bestConcat && bestConcat.byKey.has(key)) {
+        aligned = bestConcat.byKey.get(key);
+      }
+    }
+  }
+
+  if (!aligned) {
+    aligned = alignDanmakuForStory({
+      key,
+      script,
+      cacheRoots,
+      bvid: parsed.bvid,
+      cid: pg.cid,
+      page: chosenIdx + 1,
+      title: view.title || '',
+      part: pg.part || '',
+      duration: pg.duration,
+      xml
+    });
+  }
+
+  const cleanMode = mode === 'merge' ? 'merge' : 'replace';
+  const existing = cleanMode === 'merge' ? readStoryDanmaku(key, [userDanmakuDir, ...danmakuRoots]) : null;
+  const finalPayload = existing ? mergeDanmakuPayloads(existing, aligned) : aligned;
+
+  if (save !== false && userDanmakuDir) {
+    writeStoryDanmaku(key, userDanmakuDir, finalPayload);
+    const userMapFile = path.join(userDanmakuDir, 'source-map.json');
+    const curMap = readSourceMap([userMapFile]);
+    const newSrc = {
+      bvid: parsed.bvid,
+      cid: pg.cid,
+      page: chosenIdx + 1,
+      title: view.title || '',
+      part: pg.part || '',
+      duration: pg.duration
+    };
+    if (cleanMode === 'replace') {
+      curMap[key] = [newSrc];
+    } else {
+      const prevArr = curMap[key] || [];
+      const dedup = new Map(prevArr.map(s => [`${s.bvid}:${s.cid || s.page || 1}`, s]));
+      dedup.set(`${parsed.bvid}:${pg.cid}`, newSrc);
+      curMap[key] = [...dedup.values()];
+    }
+    writeSourceMap(userMapFile, curMap);
+  }
+
+  return {
+    ok: true,
+    key,
+    mode: cleanMode,
+    bvid: parsed.bvid,
+    title: view.title || '',
+    author: view.owner?.name || '',
+    selectedPage: chosenIdx + 1,
+    pages: pages.map((p, idx) => ({ page: idx + 1, cid: p.cid, part: p.part || '', duration: p.duration || 0 })),
+    added: aligned.items.length,
+    total: finalPayload.items.length,
+    sources: finalPayload.sources,
+    items: finalPayload.items,
+    updatedAt: finalPayload.updatedAt
+  };
 }
 
 async function resolveAndAlignStoryDanmaku({
@@ -619,24 +1088,15 @@ async function resolveAndAlignStoryDanmaku({
   }
 
   const storyMeta = catalog.find(c => c.key === key);
-  const groupName = storyMeta?.wikiGroup || storyMeta?.originalGroup || storyMeta?.group || '';
-  const searchTargets = [groupName, storyMeta?.title || ''].map(normMatchTitle).filter(s => s.length >= 3);
+  const groupName = getCanonicalGroupName(storyMeta);
+  const searchTargets = [groupName, storyMeta?.originalGroup || '', storyMeta?.title || ''].map(normMatchTitle).filter(s => s.length >= 3);
 
-  const siblings = groupName
-    ? catalog.filter(c => (c.wikiGroup || c.originalGroup || c.group || '') === groupName).sort((a, b) => a.key.localeCompare(b.key))
-    : (storyMeta ? [storyMeta] : []);
+  const siblings = getOrderedSiblings(storyMeta, catalog);
   const myIndex = Math.max(0, siblings.findIndex(s => s.key === key));
 
   // Find candidate link from Tencent Doc guideLinks
-  let matchedLink = null;
-  for (const lk of guideLinks || []) {
-    const lt = normMatchTitle(lk.text || lk.lineText || '');
-    if (!lt) continue;
-    if (searchTargets.some(t => lt === t || (t.length >= 4 && (lt.includes(t) || t.includes(lt))))) {
-      matchedLink = lk;
-      break;
-    }
-  }
+  const matchedLinks = findMatchingGuideLinks(storyMeta, guideLinks);
+  const matchedLink = matchedLinks[0] || null;
 
   let candidateBv = null;
   if (matchedLink) {
@@ -665,8 +1125,8 @@ async function resolveAndAlignStoryDanmaku({
     }
   }
 
-  if (!candidateBv && searchTargets.length) {
-    const fb = await searchBiliVideoFallback(groupName || storyMeta?.title);
+  if (!candidateBv && storyMeta) {
+    const fb = await searchBiliVideoFallback(storyMeta);
     if (fb) candidateBv = fb.bvid;
   }
 
@@ -746,18 +1206,13 @@ async function resolveAndAlignStoryDanmaku({
     return { resolved: true, added: aligned.items.length, total: merged.items.length, payload: merged };
   }
 
-  // Try loading all sibling episodes for single-P concatenated split
-  const episodes = [];
-  for (const sib of siblings) {
-    const sc = sib.key === key ? script : await getScript(sib.key);
-    if (Array.isArray(sc) && sc.length) episodes.push({ key: sib.key, script: sc });
-  }
+  // Try loading best-ratio sibling episode sequence for single-P concatenated split
   const xml = await fetchBiliDanmakuXml(pg.cid);
-  const concat = alignConcatenatedDanmaku({
-    episodes, cacheRoots, bvid: candidateBv, cid: pg.cid, page: 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml
+  const concat = await selectBestSinglePConcat({
+    key, storyMeta, catalog, script, getScript, cacheRoots, bvid: candidateBv, cid: pg.cid, page: 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml
   });
 
-  if (concat.confidence !== 'low') {
+  if (concat && concat.confidence !== 'low') {
     let myMerged = existing;
     for (const [epKey, payload] of concat.byKey.entries()) {
       const epExisting = epKey === key ? existing : readStoryDanmaku(epKey, [userDanmakuDir, ...danmakuRoots]);
@@ -771,14 +1226,14 @@ async function resolveAndAlignStoryDanmaku({
     if (userMapFile) writeSourceMap(userMapFile, curUserMap);
     return {
       resolved: true,
-      splitEpisodes: episodes.length,
+      splitEpisodes: concat.byKey.size,
       added: concat.byKey.get(key)?.items?.length || 0,
       total: myMerged?.items?.length || 0,
       payload: myMerged
     };
   }
 
-  return { resolved: false, lowConfidence: true, ratio: concat.ratio, payload: existing };
+  return { resolved: false, lowConfidence: true, payload: existing };
 }
 
 module.exports = {
@@ -789,6 +1244,10 @@ module.exports = {
   fetchBiliView,
   fetchBiliMedialist,
   fetchBiliDanmakuXml,
+  getPublicBuvidCookie,
+  searchBiliVideos,
+  listDanmakuCandidates,
+  selectStoryDanmakuSource,
   parseDanmakuXml,
   alignDanmakuForStory,
   alignConcatenatedDanmaku,

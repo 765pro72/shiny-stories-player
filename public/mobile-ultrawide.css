@@ -1335,6 +1335,7 @@ html body.page-home.is-clean-fullscreen footer {
 
 @media (max-width: 559px), (orientation: landscape) and (max-height: 520px) {
   .guide-unified .inline-series .story-download-row {
+    flex-wrap: wrap !important;
     gap: 6px !important;
     padding: 4px 0 !important;
   }
@@ -1343,6 +1344,8 @@ html body.page-home.is-clean-fullscreen footer {
     padding: 9px 10px !important;
   }
   .guide-unified .inline-series .story-download-row > .story-actions-cluster {
+    flex: 0 1 auto !important;
+    flex-wrap: wrap !important;
     margin-left: auto !important;
     max-width: 100% !important;
   }

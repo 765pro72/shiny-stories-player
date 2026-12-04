@@ -104,6 +104,43 @@ async function main() {
     try { fs.rmSync(tmpDmDir, { recursive: true, force: true }); } catch {}
   }
 
+  // 1d. Verify Toru W.I.N.G. Ep.1 matching fix (BV1qc411h713 guide match, no Korean query, high confidence split)
+  const toruKey = 'produce_events/102000101.json';
+  const tmpToruDir = path.join(root, 'tmp-dm-toru-test');
+  try {
+    const candRes = await biliDanmaku.listDanmakuCandidates({
+      key: toruKey,
+      catalog,
+      guideLinks,
+      danmakuRoots: [],
+      sourceMapFiles: [],
+      userDanmakuDir: tmpToruDir
+    });
+    assert(!/[\uac00-\ud7af]/.test(candRes.defaultQuery), `Korean leaked into defaultQuery: ${candRes.defaultQuery}`);
+    assert(candRes.candidates.some(c => c.bvid === 'BV1qc411h713' && c.origin === 'guide'), 'Expected BV1qc411h713 as guide candidate for Toru WING Ep1');
+    const selRes = await biliDanmaku.selectStoryDanmakuSource({
+      key: toruKey,
+      bvid: 'BV1qc411h713',
+      mode: 'replace',
+      save: true,
+      catalog,
+      cacheRoots: [path.join(root, 'cache')],
+      danmakuRoots: [],
+      userDanmakuDir: tmpToruDir
+    });
+    assert.strictEqual(selRes.ok, true);
+    assert.strictEqual(selRes.sources[0].confidence, 'high');
+    assert(selRes.total > 0, 'Expected aligned danmaku for Toru WING Ep1');
+    console.log('PASS Toru W.I.N.G. Ep.1 matching & alignment:', {
+      defaultQuery: candRes.defaultQuery,
+      total: selRes.total,
+      ratio: selRes.sources[0].ratio,
+      confidence: selRes.sources[0].confidence
+    });
+  } finally {
+    try { fs.rmSync(tmpToruDir, { recursive: true, force: true }); } catch {}
+  }
+
   // 2. Verify all generated data/danmaku files
   const dmDir = path.join(root, 'data', 'danmaku');
   let checkedFiles = 0;
@@ -128,13 +165,49 @@ async function main() {
   }
   console.log('PASS generated danmaku integrity check:', checkedFiles, 'files');
 
-  // 3. Verify server.cjs routes (/api/danmaku, offline guard, /api/weather)
-  const srv = await start();
+  // 3. Verify server.cjs routes (/api/danmaku, /api/danmaku/candidates, /api/danmaku/view, /api/danmaku/select, offline guard, /api/weather)
+  const tmpSrvRoot = path.join(root, 'tmp-dm-srv-test');
+  const tmpSrvCache = path.join(tmpSrvRoot, 'cache');
+  fs.mkdirSync(tmpSrvCache, { recursive: true });
+  const srv = await start(tmpSrvCache);
   try {
     const rDm = await fetch(srv.url + '/api/danmaku?key=' + encodeURIComponent(key));
     assert.strictEqual(rDm.status, 200);
     const jDm = await rDm.json();
     assert.strictEqual(jDm.ok, true);
+
+    const rCand = await fetch(srv.url + '/api/danmaku/candidates?key=' + encodeURIComponent(key));
+    assert.strictEqual(rCand.status, 200);
+    const jCand = await rCand.json();
+    assert.strictEqual(jCand.ok, true);
+    assert(jCand.defaultQuery && jCand.candidates.length > 0, 'Expected candidates from /api/danmaku/candidates');
+
+    const rView = await fetch(srv.url + '/api/danmaku/view?bvid=BV1Lt4y1C7p2');
+    assert.strictEqual(rView.status, 200);
+    const jView = await rView.json();
+    assert.strictEqual(jView.ok, true);
+    assert(jView.pages.length >= 3, 'Expected >=3 pages for BV1Lt4y1C7p2');
+
+    const rSel = await fetch(srv.url + '/api/danmaku/select', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key, bvid: 'BV1Lt4y1C7p2', page: 3, mode: 'replace', save: true })
+    });
+    assert.strictEqual(rSel.status, 200);
+    const jSel = await rSel.json();
+    assert.strictEqual(jSel.ok, true);
+    assert.strictEqual(jSel.selectedPage, 3);
+    assert.strictEqual(jSel.sources.length, 1);
+
+    const rMerge = await fetch(srv.url + '/api/danmaku/select', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key, bvid: 'BV1Lt4y1C7p2', page: 2, mode: 'merge', save: true })
+    });
+    assert.strictEqual(rMerge.status, 200);
+    const jMerge = await rMerge.json();
+    assert.strictEqual(jMerge.ok, true);
+    assert.strictEqual(jMerge.sources.length, 2);
 
     const prevOff = process.env.SHINY_OFFLINE;
     process.env.SHINY_OFFLINE = '1';
@@ -144,6 +217,12 @@ async function main() {
       body: JSON.stringify({ key, bvid: 'BV1Lt4y1C7p2' })
     });
     assert.strictEqual(rOff.status, 503);
+    const rOffSel = await fetch(srv.url + '/api/danmaku/select', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key, bvid: 'BV1Lt4y1C7p2' })
+    });
+    assert.strictEqual(rOffSel.status, 503);
     if (prevOff === undefined) delete process.env.SHINY_OFFLINE;
     else process.env.SHINY_OFFLINE = prevOff;
 
@@ -157,9 +236,10 @@ async function main() {
     } else {
       console.log('INFO /api/weather offline or unreachable in test env');
     }
-    console.log('PASS server.cjs /api/danmaku & offline guard');
+    console.log('PASS server.cjs /api/danmaku candidates/view/select & offline guard');
   } finally {
     srv.server.close();
+    try { fs.rmSync(tmpSrvRoot, { recursive: true, force: true }); } catch {}
   }
 }
 

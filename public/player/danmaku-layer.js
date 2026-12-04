@@ -48,6 +48,12 @@
   let standaloneBtn = null;
   let panelHost = null;
   let statusMsg = '';
+  let candidates = [];
+  let candLoadedForKey = '';
+  let candLoading = false;
+  let candQuery = '';
+  const expandedPages = new Map();
+  const selectedPageByBv = new Map();
 
   function ensureStage() {
     if (stageEl && stageEl.isConnected) return stageEl;
@@ -294,10 +300,91 @@
     const host = ensurePanelHost();
     host.hidden = false;
     renderPanel();
+    const curKey = window.ScenarioBridge?.key || '';
+    if (curKey && candLoadedForKey !== curKey && !candLoading) {
+      loadCandidates('');
+    }
   }
 
   function closePanel() {
     if (panelHost) panelHost.hidden = true;
+  }
+
+  function formatSec(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    if (!s) return '';
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}:${String(r).padStart(2, '0')}`;
+  }
+
+  async function loadCandidates(queryOverride) {
+    const curKey = window.ScenarioBridge?.key || '';
+    if (!curKey) return;
+    candLoading = true;
+    renderPanel();
+    try {
+      const q = queryOverride !== undefined ? String(queryOverride).trim() : '';
+      const url = `/api/danmaku/candidates?key=${encodeURIComponent(curKey)}${q ? '&q=' + encodeURIComponent(q) : ''}`;
+      const r = await fetch(url, { cache: 'no-store' });
+      const j = await r.json();
+      if (!j.ok) throw Error(j.error || '加载失败');
+      candLoadedForKey = curKey;
+      candidates = Array.isArray(j.candidates) ? j.candidates : [];
+      if (!q && j.defaultQuery) candQuery = j.defaultQuery;
+      else if (q) candQuery = q;
+    } catch (e) {
+      statusMsg = '搜索候选视频失败：' + (e.message || e);
+    } finally {
+      candLoading = false;
+      if (panelHost && !panelHost.hidden) renderPanel();
+    }
+  }
+
+  async function applyVideoSource(bvid, page, mode) {
+    const curKey = window.ScenarioBridge?.key || '';
+    if (!curKey || !bvid) return;
+    statusMsg = mode === 'merge' ? `正在合并 ${bvid} 弹幕…` : `正在切换至 ${bvid} 并对齐时间轴…`;
+    renderPanel();
+    try {
+      const r = await fetch('/api/danmaku/select', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: curKey, bvid, page: Number(page) || 0, mode: mode === 'merge' ? 'merge' : 'replace', save: true })
+      });
+      const j = await r.json();
+      if (!j.ok) throw Error(j.error || '操作失败');
+      ingestPayload({ ...j, canRefresh: true });
+      const curStep = window.ScenarioBridge?.player?._trackManager?._current;
+      if (Number.isInteger(curStep) && byStep.has(curStep)) scheduleStep(curStep);
+      const activeBvs = new Set((j.sources || []).map(s => s.bvid));
+      let matchedInCands = false;
+      candidates = candidates.map(c => {
+        const isAct = activeBvs.has(c.bvid);
+        if (isAct) matchedInCands = true;
+        return { ...c, active: isAct, origin: isAct && c.origin === 'search' ? 'active' : c.origin };
+      });
+      if (!matchedInCands && j.bvid) {
+        candidates.unshift({
+          bvid: j.bvid,
+          title: j.title || j.bvid,
+          author: j.author || '',
+          danmaku: j.total || j.added || 0,
+          duration: j.pages?.[j.selectedPage - 1]?.duration || 0,
+          page: j.selectedPage || 1,
+          origin: 'active',
+          active: true
+        });
+      }
+      if (Array.isArray(j.pages) && j.pages.length > 1) expandedPages.set(j.bvid, j.pages);
+      if (j.selectedPage) selectedPageByBv.set(j.bvid, j.selectedPage);
+      statusMsg = mode === 'merge'
+        ? `已合并 ${j.bvid} P${j.selectedPage}（+${j.added} 条，共 ${j.total} 条）`
+        : `已切换至 ${j.bvid} P${j.selectedPage}（共 ${j.total} 条弹幕）`;
+    } catch (e) {
+      statusMsg = '切换失败：' + (e.message || e);
+    }
+    if (panelHost && !panelHost.hidden) renderPanel();
   }
 
   function esc(s) {
@@ -308,7 +395,40 @@
     const host = ensurePanelHost();
     const srcHtml = sources.length
       ? sources.map(s => `<div>来源：<a href="https://www.bilibili.com/video/${esc(s.bvid)}?p=${Number(s.page) || 1}" target="_blank" rel="noopener">${esc(s.bvid)} P${Number(s.page) || 1}</a> · ${esc(s.part || s.title || '')}（${s.count || 0} 条 · 匹配度 ${esc(s.confidence || 'ok')}）</div>`).join('')
-      : '<div>暂无已关联弹幕，可在下方粘贴 B站 BV 号或链接即时导入。</div>';
+      : '<div>暂无已关联弹幕，可在下方选择视频或粘贴 B站 BV 号导入。</div>';
+
+    const originLabel = { active: '当前使用', guide: '攻略收录', search: 'B站搜索' };
+    const candHtml = candLoading
+      ? '<div class="dm-cand-empty">正在搜索候选 B站视频…</div>'
+      : candidates.length
+        ? candidates.map(c => {
+            const pagesList = expandedPages.get(c.bvid);
+            const curPage = selectedPageByBv.get(c.bvid) || c.page || 0;
+            const metaParts = [];
+            if (c.author) metaParts.push(`UP: ${esc(c.author)}`);
+            if (c.danmaku > 0) metaParts.push(`💬 ${c.danmaku} 弹幕`);
+            const durStr = c.durationText || formatSec(c.duration);
+            if (durStr) metaParts.push(`⏱ ${esc(durStr)}`);
+            const pageSelectHtml = Array.isArray(pagesList) && pagesList.length > 1
+              ? `<select class="dm-page-select" data-bv-page="${esc(c.bvid)}">${pagesList.map(pg => `<option value="${pg.page}" ${Number(curPage) === pg.page ? 'selected' : ''}>P${pg.page} ${esc(pg.part || '')} (${formatSec(pg.duration)})</option>`).join('')}</select>`
+              : '';
+            return `
+              <div class="dm-cand-card ${c.active ? 'is-active' : ''}">
+                <div class="dm-cand-title-row">
+                  <span class="dm-cand-badge is-${esc(c.origin)}">${originLabel[c.origin] || '候选'}</span>
+                  <a class="dm-cand-title" href="https://www.bilibili.com/video/${esc(c.bvid)}" target="_blank" rel="noopener">${esc(c.title || c.bvid)}</a>
+                </div>
+                <div class="dm-cand-meta">${metaParts.join(' · ') || esc(c.bvid)}</div>
+                ${pageSelectHtml}
+                <div class="dm-cand-actions">
+                  <button type="button" class="dm-chip-btn is-primary" data-dm-use="${esc(c.bvid)}">${c.active ? '重新对齐' : '使用此视频'}</button>
+                  <button type="button" class="dm-chip-btn" data-dm-merge="${esc(c.bvid)}">+ 合并</button>
+                  <button type="button" class="dm-chip-btn" data-dm-pages="${esc(c.bvid)}">选分P</button>
+                </div>
+              </div>
+            `;
+          }).join('')
+        : '<div class="dm-cand-empty">未找到候选视频，可修改上方关键词重新搜索，或直接粘贴 BV 号。</div>';
 
     host.innerHTML = `
       <div class="dm-panel" role="dialog" aria-label="剧情弹幕设置">
@@ -362,9 +482,18 @@
           ${srcHtml}
           ${canRefresh ? '<div style="margin-top:6px;"><button type="button" class="dm-chip-btn" id="dmRefreshBtn">🔄 立即检查 B站新弹幕</button></div>' : ''}
         </div>
+        <div class="dm-picker">
+          <div class="dm-picker-head">🎬 选择视频弹幕来源</div>
+          <div class="dm-search-row">
+            <input type="text" id="dmSearchInput" value="${esc(candQuery)}" placeholder="搜索 B站剧情视频（如：闪耀色彩 浅仓透 WING）">
+            <button type="button" id="dmSearchBtn">搜 B站</button>
+          </div>
+          <div class="dm-cand-list">${candHtml}</div>
+        </div>
         <div class="dm-import-box">
-          <input type="text" id="dmBvInput" placeholder="粘贴 B站 BV 号或链接（可带 ?p=2）">
-          <button type="button" id="dmImportBtn">导入</button>
+          <input type="text" id="dmBvInput" placeholder="手动粘贴 BV 号或链接（可带 ?p=2）">
+          <button type="button" id="dmImportReplaceBtn">替换</button>
+          <button type="button" class="is-secondary" id="dmImportMergeBtn">+ 合并</button>
         </div>
         <div class="dm-status" id="dmStatusMsg">${esc(statusMsg)}</div>
       </div>
@@ -426,25 +555,56 @@
       };
     }
 
-    host.querySelector('#dmImportBtn').onclick = async () => {
-      const val = host.querySelector('#dmBvInput').value.trim();
-      if (!val) return;
-      statusMsg = '正在拉取并按自动播放时间轴对齐…';
-      renderPanel();
-      try {
-        const r = await fetch('/api/danmaku/import', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ key: window.ScenarioBridge?.key, bvid: val, save: true })
-        });
-        const j = await r.json();
-        if (!j.ok) throw Error(j.error || '导入失败');
-        ingestPayload({ ...j, canRefresh: true });
-        statusMsg = `导入成功：新增对齐 ${j.added} 条（共 ${j.items?.length || 0} 条）`;
-      } catch (e) {
-        statusMsg = '导入失败：' + (e.message || e);
-      }
-      renderPanel();
+    const searchInput = host.querySelector('#dmSearchInput');
+    host.querySelector('#dmSearchBtn').onclick = () => loadCandidates(searchInput.value);
+    searchInput.onkeydown = (e) => { if (e.key === 'Enter') loadCandidates(searchInput.value); };
+
+    host.querySelectorAll('[data-bv-page]').forEach(sel => {
+      sel.onchange = () => selectedPageByBv.set(sel.dataset.bvPage, Number(sel.value) || 0);
+    });
+    host.querySelectorAll('[data-dm-use]').forEach(b => {
+      b.onclick = () => {
+        const bv = b.dataset.dmUse;
+        applyVideoSource(bv, selectedPageByBv.get(bv) || 0, 'replace');
+      };
+    });
+    host.querySelectorAll('[data-dm-merge]').forEach(b => {
+      b.onclick = () => {
+        const bv = b.dataset.dmMerge;
+        applyVideoSource(bv, selectedPageByBv.get(bv) || 0, 'merge');
+      };
+    });
+    host.querySelectorAll('[data-dm-pages]').forEach(b => {
+      b.onclick = async () => {
+        const bv = b.dataset.dmPages;
+        if (expandedPages.has(bv)) {
+          expandedPages.delete(bv);
+          renderPanel();
+          return;
+        }
+        statusMsg = `正在读取 ${bv} 分 P 列表…`;
+        renderPanel();
+        try {
+          const r = await fetch('/api/danmaku/view?bvid=' + encodeURIComponent(bv), { cache: 'no-store' });
+          const j = await r.json();
+          if (!j.ok) throw Error(j.error || '读取失败');
+          expandedPages.set(bv, j.pages || []);
+          statusMsg = j.pages?.length > 1 ? `${bv} 共有 ${j.pages.length} 个分 P` : `${bv} 为单 P 视频`;
+        } catch (e) {
+          statusMsg = '读取分 P 失败：' + (e.message || e);
+        }
+        renderPanel();
+      };
+    });
+
+    const bvInput = host.querySelector('#dmBvInput');
+    host.querySelector('#dmImportReplaceBtn').onclick = () => {
+      const val = bvInput.value.trim();
+      if (val) applyVideoSource(val, 0, 'replace');
+    };
+    host.querySelector('#dmImportMergeBtn').onclick = () => {
+      const val = bvInput.value.trim();
+      if (val) applyVideoSource(val, 0, 'merge');
     };
   }
 

@@ -1112,7 +1112,6 @@
               <span class="ph-af-date" id="phAfDate">283 PRODUCTION · AMBIENT ART FRAME</span>
               <span class="ph-af-weather-now" id="phAfWeatherNow" hidden></span>
             </div>
-            <div class="ph-af-forecast" id="phAfForecast" hidden></div>
           </div>
           <div class="ph-af-actions">
             <div class="ph-af-more-wrap">
@@ -1776,8 +1775,7 @@
 
     const loadAmbientWeather = async () => {
       const nowEl = document.getElementById('phAfWeatherNow');
-      const fcEl = document.getElementById('phAfForecast');
-      if (!nowEl || !fcEl) return;
+      if (!nowEl) return;
       try {
         const savedCity = (() => { try { return (localStorage.getItem('shiny.weatherCity') || '').trim(); } catch { return ''; } })();
         const url = savedCity ? `/api/weather?city=${encodeURIComponent(savedCity)}` : '/api/weather';
@@ -1789,18 +1787,6 @@
         const cityStr = w.city ? `${w.city} ` : '';
         nowEl.textContent = `· ${cityStr}${icon} ${desc} ${w.temp}°C`;
         nowEl.hidden = false;
-        const fc = Array.isArray(w.forecast) ? w.forecast : [];
-        if (fc.length) {
-          const dayNames = ['今天', '明天', '后天'];
-          fcEl.textContent = fc.slice(0, 3).map((d, idx) => {
-            const [di] = weatherIconAndLabel(d.weatherCode);
-            const lbl = dayNames[idx] || (d.date ? d.date.slice(5) : '');
-            return `${lbl} ${di} ${d.tempMin}°/${d.tempMax}°`;
-          }).join('  ·  ');
-          fcEl.hidden = false;
-        } else {
-          fcEl.hidden = true;
-        }
       } catch {}
     };
 
