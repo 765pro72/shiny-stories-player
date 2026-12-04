@@ -638,6 +638,70 @@ function alignConcatenatedDanmaku({ episodes, cacheRoots = [], bvid, cid, page =
   return { ratio, confidence, totalConcatSec, byKey };
 }
 
+const IDOL_ALIASES = {
+  '樱木真乃': ['樱木真乃', '櫻木真乃'],
+  '风野灯织': ['风野灯织', '風野灯織'],
+  '八宫巡': ['八宫巡', '八宮めぐる', '八宮巡'],
+  '月冈恋钟': ['月冈恋钟', '月岡恋鐘'],
+  '田中摩美美': ['田中摩美美', '田中摩美々'],
+  '白濑咲耶': ['白濑咲耶', '白瀬咲耶'],
+  '三峰结华': ['三峰结华', '三峰結華'],
+  '幽谷雾子': ['幽谷雾子', '幽谷霧子'],
+  '小宫果穗': ['小宫果穗', '小宮果穂'],
+  '园田智代子': ['园田智代子', '園田智代子'],
+  '西城树里': ['西城树里', '西城樹里'],
+  '杜野凛世': ['杜野凛世'],
+  '有栖川夏叶': ['有栖川夏叶', '有栖川夏葉'],
+  '大崎甘奈': ['大崎甘奈'],
+  '大崎甜花': ['大崎甜花'],
+  '桑山千雪': ['桑山千雪'],
+  '芹泽朝日': ['芹泽朝日', '芹沢あさひ', '芹沢朝日'],
+  '黛冬优子': ['黛冬优子', '黛冬優子'],
+  '和泉爱依': ['和泉爱依', '和泉愛依'],
+  '浅仓透': ['浅仓透', '浅倉透'],
+  '樋口圆香': ['樋口圆香', '樋口円香'],
+  '福丸小糸': ['福丸小糸'],
+  '市川雏菜': ['市川雏菜', '市川雛菜'],
+  '七草日花': ['七草日花', '七草にちか'],
+  '绯田美琴': ['绯田美琴', '緋田美琴'],
+  '斑鸠路加': ['斑鸠路加', '斑鳩ルカ'],
+  '铃木羽那': ['铃木羽那', '鈴木羽那'],
+  '郁田春希': ['郁田春希', '郁田はるき']
+};
+
+const IDOL_NORM_LIST = Object.entries(IDOL_ALIASES).map(([canon, arr]) => ({
+  canon,
+  norms: arr.map(normMatchTitle)
+}));
+
+function detectSectionIdol(secNorm) {
+  if (!secNorm) return '';
+  for (const item of IDOL_NORM_LIST) {
+    if (item.norms.some(n => secNorm.includes(n))) return item.canon;
+  }
+  return '';
+}
+
+function stripCardBracket(g) {
+  const m = String(g || '').match(/^【([^】]+)】/);
+  return m ? m[1] : String(g || '');
+}
+
+function extractGuideMediaRef(rawUrl) {
+  let u = String(rawUrl || '').trim();
+  const sinaM = u.match(/weibo\.cn\/sinaurl\?[^#]*[?&]u=([^&]+)/i);
+  if (sinaM) {
+    try { u = decodeURIComponent(sinaM[1]); } catch {}
+  }
+  const bvM = u.match(/BV[0-9A-Za-z]{10}/);
+  const mlM = u.match(/(?:medialist\/detail|list)\/ml(\d+)/i);
+  return {
+    bvid: bvM ? bvM[0] : '',
+    mlId: mlM ? mlM[1] : '',
+    url: u
+  };
+}
+
 function getCanonicalGroupName(storyMeta) {
   return String(storyMeta?.group || storyMeta?.originalGroup || '').trim();
 }
@@ -648,24 +712,32 @@ function isGenericChapterGroup(groupName) {
 
 function hasSpecificIdol(storyMeta) {
   const idol = String(storyMeta?.idol || '').trim();
-  return idol.length >= 2 && !/283活动剧情|全员|活动剧情|off|众人/.test(idol);
+  return idol.length >= 2 && !/283活动剧情|全员|活动剧情|off|众人|待归类|制作人|主页剧情|营业剧情/.test(idol);
 }
 
+const RAW_FOLDER_GROUP_RE = /^(produce|game_event|special|mypage|business_unit)_/i;
+
 function findMatchingGuideLinks(storyMeta, guideLinks) {
+  if (!storyMeta) return [];
   const groupName = getCanonicalGroupName(storyMeta);
   const origGroup = String(storyMeta?.originalGroup || '').trim();
   const titleName = String(storyMeta?.title || '').trim();
   const idolName = String(storyMeta?.idol || '').trim();
+  if (!groupName || RAW_FOLDER_GROUP_RE.test(groupName) || /^标题待核实/.test(titleName) && RAW_FOLDER_GROUP_RE.test(groupName)) {
+    return [];
+  }
 
-  const groupNorm = normMatchTitle(groupName);
-  const origGroupNorm = normMatchTitle(origGroup);
-  const titleNorm = normMatchTitle(titleName);
-  const idolNorm = normMatchTitle(idolName);
-  const specificIdol = hasSpecificIdol(storyMeta);
+  const cardShort = stripCardBracket(groupName);
+  const origCardShort = stripCardBracket(origGroup);
   const genericGroup = isGenericChapterGroup(groupName);
+  const isKnownIdol = Boolean(IDOL_ALIASES[idolName]);
 
-  const targets = [...new Set([groupNorm, origGroupNorm, titleNorm].filter(s => s.length >= 3))];
-  const groupTargets = [...new Set([groupNorm, origGroupNorm].filter(s => s.length >= 3))];
+  const groupTargets = [...new Set([groupName, origGroup].map(normMatchTitle).filter(s => s.length >= 3))];
+  const rawTargetList = [groupName, origGroup, cardShort, origCardShort];
+  if (!genericGroup && titleName && !/^标题待核实|^第\s*\d+\s*[话話]$|^序章$|^终章$/.test(titleName)) {
+    rawTargetList.push(titleName);
+  }
+  const targets = [...new Set(rawTargetList.map(normMatchTitle).filter(Boolean))];
   const matches = [];
 
   for (const lk of guideLinks || []) {
@@ -674,17 +746,26 @@ function findMatchingGuideLinks(storyMeta, guideLinks) {
     const lt = normMatchTitle(lk.text || lk.lineText || '');
     if (!lt) continue;
     const secNorm = normMatchTitle(secRaw);
-    const secHasIdol = specificIdol && secNorm.includes(idolNorm);
+    const secIdol = detectSectionIdol(secNorm);
+
+    if (isKnownIdol && secIdol && secIdol !== idolName) continue;
+    const secMatchesIdol = isKnownIdol && secIdol === idolName;
 
     if (genericGroup) {
-      if (!secHasIdol) continue;
-      if (!groupTargets.some(t => lt === t || lt.includes(t) || t.includes(lt))) continue;
+      if (!secMatchesIdol) continue;
+      const ok = groupTargets.some(t => lt === t || (lt.length >= 4 && t.length >= 4 && (lt.includes(t) || t.includes(lt))));
+      if (!ok) continue;
       matches.push({ lk, score: 100 });
     } else {
-      const exact = targets.some(t => lt === t);
-      const partial = !exact && targets.some(t => t.length >= 4 && (lt.includes(t) || t.includes(lt)));
+      const exact = targets.some(t => lt === t && (t.length >= 2 || secMatchesIdol));
+      const partial = !exact && targets.some(t => {
+        if (t.length < 4 || lt.length < 4) return false;
+        const shorter = Math.min(t.length, lt.length);
+        const longer = Math.max(t.length, lt.length);
+        return (shorter / longer >= 0.5) && (lt.includes(t) || t.includes(lt));
+      });
       if (!exact && !partial) continue;
-      const score = (secHasIdol ? 50 : 0) + (exact ? 20 : 10);
+      const score = (secMatchesIdol ? 50 : 0) + (exact ? 20 : 10);
       matches.push({ lk, score });
     }
   }
@@ -878,17 +959,16 @@ async function listDanmakuCandidates({
 
   const matchedLinks = findMatchingGuideLinks(storyMeta, guideLinks);
   for (const lk of matchedLinks) {
-    const bvM = String(lk.url || '').match(/BV[0-9A-Za-z]{10}/);
-    const mlM = String(lk.url || '').match(/medialist\/detail\/ml(\d+)/i);
-    if (bvM) {
-      upsertCand(bvM[0], { title: lk.text || lk.lineText || bvM[0], origin: 'guide' });
-    } else if (mlM) {
+    const ref = extractGuideMediaRef(lk.url);
+    if (ref.bvid) {
+      upsertCand(ref.bvid, { title: lk.text || lk.lineText || ref.bvid, origin: 'guide' });
+    } else if (ref.mlId) {
       let mlItems = null;
-      const mlCache = userDanmakuDir ? path.join(userDanmakuDir, '.ml-cache', `ml_${mlM[1]}.json`) : '';
+      const mlCache = userDanmakuDir ? path.join(userDanmakuDir, '.ml-cache', `ml_${ref.mlId}.json`) : '';
       try { if (mlCache && fs.existsSync(mlCache)) mlItems = JSON.parse(fs.readFileSync(mlCache, 'utf8')); } catch {}
       if (!mlItems && !offline) {
         try {
-          mlItems = await fetchBiliMedialist(mlM[1], 30);
+          mlItems = await fetchBiliMedialist(ref.mlId, 30);
           if (mlCache) {
             fs.mkdirSync(path.dirname(mlCache), { recursive: true });
             fs.writeFileSync(mlCache, JSON.stringify(mlItems));
@@ -1100,16 +1180,15 @@ async function resolveAndAlignStoryDanmaku({
 
   let candidateBv = null;
   if (matchedLink) {
-    const bvM = String(matchedLink.url || '').match(/BV[0-9A-Za-z]{10}/);
-    const mlM = String(matchedLink.url || '').match(/medialist\/detail\/ml(\d+)/i);
-    if (bvM) {
-      candidateBv = bvM[0];
-    } else if (mlM) {
+    const ref = extractGuideMediaRef(matchedLink.url);
+    if (ref.bvid) {
+      candidateBv = ref.bvid;
+    } else if (ref.mlId) {
       let mlItems = null;
-      const mlCache = userDanmakuDir ? path.join(userDanmakuDir, '.ml-cache', `ml_${mlM[1]}.json`) : '';
+      const mlCache = userDanmakuDir ? path.join(userDanmakuDir, '.ml-cache', `ml_${ref.mlId}.json`) : '';
       try { if (mlCache && fs.existsSync(mlCache)) mlItems = JSON.parse(fs.readFileSync(mlCache, 'utf8')); } catch {}
       if (!mlItems) {
-        mlItems = await fetchBiliMedialist(mlM[1], 30);
+        mlItems = await fetchBiliMedialist(ref.mlId, 30);
         if (mlCache) {
           try { fs.mkdirSync(path.dirname(mlCache), { recursive: true }); fs.writeFileSync(mlCache, JSON.stringify(mlItems)); } catch {}
         }
@@ -1248,6 +1327,10 @@ module.exports = {
   searchBiliVideos,
   listDanmakuCandidates,
   selectStoryDanmakuSource,
+  findMatchingGuideLinks,
+  detectSectionIdol,
+  IDOL_ALIASES,
+  extractGuideMediaRef,
   parseDanmakuXml,
   alignDanmakuForStory,
   alignConcatenatedDanmaku,

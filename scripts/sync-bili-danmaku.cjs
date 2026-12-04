@@ -173,18 +173,18 @@ async function main() {
   const seenBv = new Set();
   for (const lk of linkRows) {
     if (videoQueue.length >= MAX_VIDEOS) break;
+    if (/棱镜之歌|Song for Prism|シャニソン/i.test(lk.section || '')) continue;
     const hint = cleanLinkTitle(lk.text || lk.lineText);
-    const bvMatch = String(lk.url || '').match(/BV[0-9A-Za-z]{10}/);
-    const mlMatch = String(lk.url || '').match(/medialist\/detail\/ml(\d+)/i);
-    if (bvMatch) {
-      const bv = bvMatch[0];
+    const ref = biliDanmaku.extractGuideMediaRef(lk.url);
+    if (ref.bvid) {
+      const bv = ref.bvid;
       if (!seenBv.has(bv)) {
         seenBv.add(bv);
         videoQueue.push({ bvid: bv, hint, section: lk.section || '' });
       }
-    } else if (mlMatch) {
+    } else if (ref.mlId) {
       try {
-        const items = await cachedMedialist(mlMatch[1]);
+        const items = await cachedMedialist(ref.mlId);
         for (const it of items) {
           if (videoQueue.length >= MAX_VIDEOS) break;
           if (!it?.bv_id || seenBv.has(it.bv_id)) continue;
@@ -225,6 +225,7 @@ async function main() {
       continue;
     }
 
+    const secIdol = biliDanmaku.detectSectionIdol(norm((vItem.section || '') + ' ' + (view.title || '')));
     const candidates = [vItem.hint, cleanLinkTitle(view.title)].map(norm).filter(Boolean);
     let groupStories = null;
     for (const c of candidates) {
@@ -236,6 +237,9 @@ async function main() {
         }
       }
       if (groupStories) break;
+    }
+    if (groupStories && secIdol) {
+      groupStories = groupStories.filter(s => !biliDanmaku.IDOL_ALIASES[s.idol] || s.idol === secIdol);
     }
 
     const pages = Array.isArray(view.pages) ? view.pages : [];

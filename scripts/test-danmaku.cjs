@@ -141,7 +141,71 @@ async function main() {
     try { fs.rmSync(tmpToruDir, { recursive: true, force: true }); } catch {}
   }
 
-  // 2. Verify all generated data/danmaku files
+  // 2. Verify all generated data/danmaku files & permanent title/matching regression guards
+  const { isBadStoryTitle } = require('../story-title-normalizer.cjs');
+  const KNOWN_28 = new Set(Object.keys(biliDanmaku.IDOL_ALIASES));
+  let emptyTitle = 0, badTitle = 0, pendingInIdolDir = 0, pendingInPromises = 0, pendingInEvents = 0;
+  for (const r of catalog) {
+    const t = String(r.title || '').trim();
+    if (!t) emptyTitle++;
+    if (isBadStoryTitle(t)) badTitle++;
+    if (/^标题待核实/.test(t)) {
+      if (KNOWN_28.has(r.idol)) pendingInIdolDir++;
+      if (r.key.startsWith('produce_communications_promises/')) pendingInPromises++;
+      if (r.category === '活动剧情') pendingInEvents++;
+    }
+  }
+  assert.strictEqual(emptyTitle, 0, 'Empty story titles found');
+  assert.strictEqual(badTitle, 0, 'Raw-ID / numeric / Hangul / underscore titles found');
+  assert.strictEqual(pendingInIdolDir, 0, 'Pending titles found in 28-idol directory');
+  assert.strictEqual(pendingInPromises, 0, 'Pending titles found in promises');
+  assert.strictEqual(pendingInEvents, 0, 'Pending titles found in events');
+
+  // Assert W.I.N.G. guide-link matching across all 28 idols (including kana/iteration-mark idols)
+  let wingMatchedCount = 0;
+  for (const idolName of KNOWN_28) {
+    const wingStory = catalog.find(r => r.idol === idolName && r.group === 'W.I.N.G.篇');
+    if (!wingStory) continue;
+    const hits = biliDanmaku.findMatchingGuideLinks(wingStory, guideLinks);
+    if (hits.length > 0) {
+      wingMatchedCount++;
+      for (const h of hits) {
+        const secIdol = biliDanmaku.detectSectionIdol(String(h.section || '').replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase());
+        assert(!secIdol || secIdol === idolName, `Cross-idol leak for ${idolName}: got ${secIdol}`);
+      }
+    }
+  }
+  assert(wingMatchedCount >= 26, `Expected >=26/27 idols with W.I.N.G. to match in guideLinks, got ${wingMatchedCount}`);
+  for (const kanaIdol of ['八宫巡', '田中摩美美', '芹泽朝日', '七草日花', '郁田春希']) {
+    const ws = catalog.find(r => r.idol === kanaIdol && r.group === 'W.I.N.G.篇');
+    assert(ws && biliDanmaku.findMatchingGuideLinks(ws, guideLinks).length > 0, `Expected W.I.N.G. match for ${kanaIdol}`);
+  }
+
+  // Assert zero false-positives for Mano G.R.A.D. and raw supplement folders
+  const manoGrad = catalog.find(r => r.idol === '樱木真乃' && r.group === 'G.R.A.D.篇');
+  if (manoGrad) {
+    const manoHits = biliDanmaku.findMatchingGuideLinks(manoGrad, guideLinks);
+    assert(!manoHits.some(h => String(h.url || '').includes('BV1Up4y1r73Y')), 'Mano GRAD leaked Hiori video');
+  }
+  const suppPromiseRes = catalog.find(r => r.category === '官方补充剧情' && r.group === 'produce_communication_promise_results');
+  if (suppPromiseRes) {
+    assert.strictEqual(biliDanmaku.findMatchingGuideLinks(suppPromiseRes, guideLinks).length, 0, 'Supplement folder matched guideLinks');
+  }
+
+  // Assert zero cross-idol mismatches in bundled data/danmaku-source-map.json
+  const bundledSm = JSON.parse(fs.readFileSync(path.join(root, 'data', 'danmaku-source-map.json'), 'utf8'));
+  const catByKey = new Map(catalog.map(c => [c.key, c]));
+  for (const [k, arr] of Object.entries(bundledSm)) {
+    const meta = catByKey.get(k);
+    if (!meta || !KNOWN_28.has(meta.idol)) continue;
+    for (const s of arr) {
+      const tNorm = String((s.title || '') + ' ' + (s.part || '')).replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase();
+      const vidIdol = biliDanmaku.detectSectionIdol(tNorm);
+      assert(!vidIdol || vidIdol === meta.idol, `Cross-idol mismatch in source-map ${k} (${meta.idol}): ${s.title}`);
+    }
+  }
+  console.log('PASS permanent title & danmaku matching guards:', { totalCatalog: catalog.length, wingMatchedCount, bundledSourceMap: Object.keys(bundledSm).length });
+
   const dmDir = path.join(root, 'data', 'danmaku');
   let checkedFiles = 0;
   if (fs.existsSync(dmDir)) {
