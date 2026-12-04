@@ -585,6 +585,36 @@
     if (isPanelOpen() && activeTab === 'sources') renderPanel();
     try {
       const q = queryOverride !== undefined ? String(queryOverride).trim() : '';
+      const bvMatch = q.match(/\b(BV[0-9A-Za-z]{10})\b/i);
+      if (bvMatch) {
+        const bvid = 'BV' + bvMatch[1].slice(2);
+        const pMatch = q.match(/[?&]p=(\d+)/i);
+        const pNum = pMatch ? Number(pMatch[1]) || 0 : 0;
+        const r = await fetch('/api/danmaku/view?bvid=' + encodeURIComponent(bvid), { cache: 'no-store' });
+        const j = await r.json();
+        if (!j.ok) throw Error(j.error || '未找到该 BV 视频');
+        const resolvedBv = j.bvid || bvid;
+        const pages = Array.isArray(j.pages) ? j.pages : [];
+        const pickedPage = pNum || 1;
+        const cand = {
+          bvid: resolvedBv,
+          title: j.title || resolvedBv,
+          author: j.author || '',
+          danmaku: 0,
+          duration: pages[pickedPage - 1]?.duration || pages[0]?.duration || 0,
+          page: pickedPage,
+          origin: 'search',
+          active: sources.some(s => s.bvid === resolvedBv)
+        };
+        candidates = [cand, ...candidates.filter(c => c.bvid !== resolvedBv)];
+        if (pages.length) expandedPages.set(resolvedBv, pages);
+        if (pNum) selectedPageByBv.set(resolvedBv, pNum);
+        candQuery = q;
+        statusMsg = pages.length > 1
+          ? `已找到 ${resolvedBv}（共 ${pages.length} 个分 P），点标题或下方分 P 即可加载弹幕`
+          : `已找到 ${resolvedBv}，点标题或「用这个视频」即可加载弹幕`;
+        return;
+      }
       const url = `/api/danmaku/candidates?key=${encodeURIComponent(curKey)}${q ? '&q=' + encodeURIComponent(q) : ''}`;
       const r = await fetch(url, { cache: 'no-store' });
       const j = await r.json();
@@ -793,13 +823,13 @@
                 ${presets.map(p => `<button type="button" class="dm-align-pill ${curOrder === p ? 'is-active' : ''}" data-dm-order="${p}">${p.replace(/-/g, '→')}</button>`).join('')}
               </div>
             </div>
-            <div class="dm-align-hint">多选项剧情弹幕串台时，按 B 站视频里实际选的顺序点一下</div>
+            <div class="dm-align-hint">选项后弹幕串台时，按 B 站视频里的选择顺序点一下</div>
           `
           : '';
         return `
           <div class="dm-align-box">
             <div class="dm-align-row">
-              <span class="dm-align-lbl">弹幕快慢校准</span>
+              <span class="dm-align-lbl">快慢校准</span>
               <div class="dm-pill-group">
                 <button type="button" class="dm-align-pill" data-dm-step-shift="-3">-3句</button>
                 <button type="button" class="dm-align-pill" data-dm-step-shift="-1">-1句</button>
@@ -808,7 +838,7 @@
                 <button type="button" class="dm-align-pill" data-dm-step-shift="3">+3句</button>
               </div>
             </div>
-            <div class="dm-align-hint">弹幕晚了点「-」提前，早了点「+」延后（即点即生效）</div>
+            <div class="dm-align-hint">晚了点 -，早了点 +</div>
             ${branchRow}
           </div>
         `;
@@ -901,19 +931,17 @@
 
     const activePagesBar = activeBv && Array.isArray(activePages) && activePages.length > 1
       ? `<div class="dm-split-bar">
-          <span class="dm-split-lbl">这个视频有 ${activePages.length} 个分 P，点哪个就切哪 P：</span>
+          <span class="dm-split-lbl">分 P（共 ${activePages.length} P）</span>
           <div class="dm-page-pills">
-            ${activePages.map(pg => `<button type="button" class="dm-page-pill ${activePage === pg.page ? 'is-active' : ''}" data-dm-pick-page="${esc(activeBv)}:${pg.page}" title="点击切换到第 ${pg.page} P：${esc(pg.part || '')}">第${pg.page}P · ${esc(pg.part || '未命名')} (${formatSec(pg.duration)})</button>`).join('')}
+            ${activePages.map(pg => `<button type="button" class="dm-page-pill ${activePage === pg.page ? 'is-active' : ''}" data-dm-pick-page="${esc(activeBv)}:${pg.page}" title="切换到第 ${pg.page} P：${esc(pg.part || '')}">第${pg.page}P · ${esc(pg.part || '未命名')} (${formatSec(pg.duration)})</button>`).join('')}
           </div>
         </div>`
-      : activeBv && Array.isArray(activePages) && activePages.length === 1 && activeSplitTotal <= 1
-        ? '<div class="dm-align-hint" style="margin-top:4px;">这是单 P 视频（没有其他分 P）；如果弹幕对不上，可在下方搜别的 B 站视频。</div>'
-        : '';
+      : '';
 
     const splitSegBar = activeSplitTotal > 1
       ? `<div class="dm-split-bar">
-          <span class="dm-split-lbl">合集自动切分（共 ${activeSplitTotal} 话，当前第 ${activeSplitIdx || 1} 话）：</span>
-          <div class="dm-align-hint">如果弹幕对的是别的话数，直接点下面对应话数切换：</div>
+          <span class="dm-split-lbl">合集切分（共 ${activeSplitTotal} 话）</span>
+          <div class="dm-align-hint">单 P 长视频已按话数切分，对错时点下方对应话数切换</div>
           <div class="dm-pill-group">
             ${Array.from({ length: Math.min(12, activeSplitTotal) }, (_, i) => i + 1).map(n =>
               `<button type="button" class="dm-align-pill ${activeSplitIdx === n ? 'is-active' : ''}" data-dm-concat-seg="${n}">第${n}话</button>`
@@ -935,7 +963,7 @@
             const durStr = c.durationText || formatSec(c.duration);
             if (durStr) metaParts.push(`⏱ ${esc(durStr)}`);
             const pageSelectHtml = Array.isArray(pagesList) && pagesList.length > 1
-              ? `<div class="dm-align-hint" style="margin:4px 0 2px;">👇 点击下面任意一 P，立即切换到该 P 的弹幕：</div><div class="dm-page-pills">${pagesList.map(pg => `<button type="button" class="dm-page-pill ${Number(curPage) === pg.page ? 'is-active' : ''}" data-dm-pick-page="${esc(c.bvid)}:${pg.page}" title="点击直接抓取第 ${pg.page} P：${esc(pg.part || '')}">第${pg.page}P · ${esc(pg.part || '未命名')} (${formatSec(pg.duration)})</button>`).join('')}</div>`
+              ? `<div class="dm-page-pills">${pagesList.map(pg => `<button type="button" class="dm-page-pill ${Number(curPage) === pg.page ? 'is-active' : ''}" data-dm-pick-page="${esc(c.bvid)}:${pg.page}" title="抓取第 ${pg.page} P：${esc(pg.part || '')}">第${pg.page}P · ${esc(pg.part || '未命名')} (${formatSec(pg.duration)})</button>`).join('')}</div>`
               : '';
             return `
               <div class="dm-cand-card ${c.active ? 'is-active' : ''}">
@@ -961,14 +989,14 @@
         ${srcHtml}
         ${activePagesBar}
         ${splitSegBar}
-        ${canRefresh ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="dm-chip-btn" id="dmRefreshBtnSrc">🔄 检查新弹幕</button></div>` : ''}
+        ${canRefresh ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="dm-chip-btn" id="dmRefreshBtnSrc">检查新弹幕</button></div>` : ''}
       </div>
       <div class="dm-search-row">
-        <input type="text" id="dmSearchInput" value="${esc(candQuery)}" placeholder="搜 B 站视频，点标题直接换弹幕">
+        <input type="text" id="dmSearchInput" value="${esc(candQuery)}" placeholder="搜关键词或贴 BV 号">
         <button type="button" id="dmSearchBtn">搜 B站</button>
       </div>
       <details class="dm-adv-fold">
-        <summary>⚙ 高级：多选项剧情对齐方式（一般不用改）</summary>
+        <summary>多选项对齐方式（高级）</summary>
         <div style="margin-top:6px;">
           <select id="dmBranchMode" class="dm-page-select" aria-label="多选项剧情对齐方式">
             <option value="auto" ${selectedBranchMode === 'auto' ? 'selected' : ''}>自动识别（推荐）</option>
@@ -982,7 +1010,7 @@
       </details>
       <div class="dm-cand-list">${candHtml}</div>
       <div class="dm-import-box">
-        <input type="text" id="dmBvInput" placeholder="粘贴 BV 号或 B 站链接（带 ?p=2 会自动选第 2 P）">
+        <input type="text" id="dmBvInput" placeholder="贴 BV 号或链接（支持 ?p=2）">
         <button type="button" id="dmImportReplaceBtn">换成这个</button>
         <button type="button" class="is-secondary" id="dmImportMergeBtn" title="保留当前弹幕并叠加">+ 叠加</button>
       </div>
@@ -1030,9 +1058,9 @@
           <button type="button" class="dm-close-btn" id="dmCloseBtn" aria-label="关闭弹幕面板">✕</button>
         </div>
         <div class="dm-tabs" role="tablist">
-          <button type="button" role="tab" class="dm-tab-btn ${activeTab === 'settings' ? 'is-active' : ''}" data-dm-tab="settings">⚙ 设置</button>
-          <button type="button" role="tab" class="dm-tab-btn ${activeTab === 'list' ? 'is-active' : ''}" data-dm-tab="list">📋 列表 (${totalCount})</button>
-          <button type="button" role="tab" class="dm-tab-btn ${activeTab === 'sources' ? 'is-active' : ''}" data-dm-tab="sources">🎬 选视频/分P</button>
+          <button type="button" role="tab" class="dm-tab-btn ${activeTab === 'settings' ? 'is-active' : ''}" data-dm-tab="settings">设置</button>
+          <button type="button" role="tab" class="dm-tab-btn ${activeTab === 'list' ? 'is-active' : ''}" data-dm-tab="list">列表 (${totalCount})</button>
+          <button type="button" role="tab" class="dm-tab-btn ${activeTab === 'sources' ? 'is-active' : ''}" data-dm-tab="sources">选视频/分P</button>
         </div>
         <div class="dm-panel-body">${tabBody}</div>
         ${statusMsg ? `<div class="dm-status" id="dmStatusMsg">${esc(statusMsg)}</div>` : ''}

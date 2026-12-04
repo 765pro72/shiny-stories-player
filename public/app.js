@@ -465,6 +465,7 @@ window.addEventListener('translation-overrides-changed',()=>{overrides=JSON.pars
       speaker: String(picked.speaker || active.idol || '283').trim(),
       translation: String(picked.translation || picked.original || '').trim(),
       original: String(picked.original || '').trim(),
+      voice: String(picked.voice || '').trim(),
       artUrl: art ? assetUrl('images/content/' + art.type + '/card/' + art.id + '.jpg') : '',
       savedAt: new Date().toISOString().slice(0, 10)
     };
@@ -597,6 +598,42 @@ window.addEventListener('translation-overrides-changed',()=>{overrides=JSON.pars
     a.click();
   };
 
+  const ICON_SPEAKER = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
+  const ICON_STOP = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+  const ICON_MUTED = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+  let quoteAudio = null;
+  let playingQuoteId = null;
+  const stopQuoteAudio = () => {
+    if (quoteAudio) {
+      try { quoteAudio.pause(); quoteAudio.src = ''; } catch {}
+      quoteAudio = null;
+    }
+    playingQuoteId = null;
+    document.querySelectorAll('#quotesList .quote-voice-btn').forEach(b => {
+      b.innerHTML = ICON_SPEAKER;
+    });
+  };
+  const resolveQuoteVoice = async (q) => {
+    if (q.voice && !['off', 'fade_out', 'none'].includes(q.voice)) return q.voice;
+    if (!q.storyKey) return '';
+    try {
+      const r = await fetch(assetUrl('json/' + q.storyKey));
+      if (!r.ok) return '';
+      const rows = await r.json();
+      if (!Array.isArray(rows)) return '';
+      const norm = s => String(s || '').replace(/[\s\r\n　]/g, '');
+      const targetOrig = norm(q.original);
+      const hit = (targetOrig && rows.find(row => row?.voice && norm(row.text) === targetOrig))
+        || rows.find(row => row?.voice && q.speaker && String(row.speaker || '').includes(q.speaker) && targetOrig && norm(row.text).includes(targetOrig.slice(0, 8)));
+      if (hit && hit.voice && !['off', 'fade_out', 'none'].includes(hit.voice)) {
+        q.voice = String(hit.voice);
+        saveQuotes();
+        return q.voice;
+      }
+    } catch {}
+    return '';
+  };
+
   const renderQuotesDialog = () => {
     const host = document.querySelector('#quotesList');
     if (!host) return;
@@ -635,6 +672,40 @@ window.addEventListener('translation-overrides-changed',()=>{overrides=JSON.pars
       const actions = document.createElement('div');
       actions.className = 'quote-actions';
 
+      const btnVoice = el('button', '', 'quote-voice-btn');
+      btnVoice.type = 'button';
+      btnVoice.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;';
+      btnVoice.innerHTML = playingQuoteId === q.id ? ICON_STOP : ICON_SPEAKER;
+      btnVoice.title = '听原声';
+      btnVoice.setAttribute('aria-label', '听原声');
+      btnVoice.onclick = async () => {
+        if (playingQuoteId === q.id) {
+          stopQuoteAudio();
+          return;
+        }
+        stopQuoteAudio();
+        btnVoice.disabled = true;
+        btnVoice.textContent = '…';
+        const voice = await resolveQuoteVoice(q);
+        btnVoice.disabled = false;
+        if (!voice) {
+          btnVoice.innerHTML = ICON_MUTED;
+          setTimeout(() => { if (playingQuoteId !== q.id) btnVoice.innerHTML = ICON_SPEAKER; }, 1600);
+          return;
+        }
+        const audio = new Audio(assetUrl('sounds/voice/events/' + voice + '.m4a'));
+        quoteAudio = audio;
+        playingQuoteId = q.id;
+        btnVoice.innerHTML = ICON_STOP;
+        audio.onended = () => { if (quoteAudio === audio) stopQuoteAudio(); };
+        audio.onerror = () => {
+          if (quoteAudio === audio) stopQuoteAudio();
+          btnVoice.innerHTML = ICON_MUTED;
+          setTimeout(() => { if (playingQuoteId !== q.id) btnVoice.innerHTML = ICON_SPEAKER; }, 1600);
+        };
+        audio.play().catch(() => { if (quoteAudio === audio) stopQuoteAudio(); });
+      };
+
       const btnJump = el('button', '▶ 重温本篇');
       btnJump.type = 'button';
       btnJump.onclick = () => {
@@ -664,7 +735,7 @@ window.addEventListener('translation-overrides-changed',()=>{overrides=JSON.pars
         renderQuotesDialog();
       };
 
-      actions.append(btnJump, btnCard, btnCopy, btnDel);
+      actions.append(btnVoice, btnJump, btnCard, btnCopy, btnDel);
       card.append(actions);
       host.append(card);
     }
@@ -681,8 +752,10 @@ window.addEventListener('translation-overrides-changed',()=>{overrides=JSON.pars
     openQuotesDialog();
   });
   document.querySelector('#closeQuotes')?.addEventListener('click', () => {
+    stopQuoteAudio();
     document.querySelector('#quotesDialog')?.close();
   });
+  document.querySelector('#quotesDialog')?.addEventListener('close', stopQuoteAudio);
 
   const btnBookmark = document.querySelector('#bookmarkQuote');
   if (btnBookmark) {

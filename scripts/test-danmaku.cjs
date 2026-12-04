@@ -544,6 +544,8 @@ async function main() {
     }
     assert(!/^produce_events_/i.test(String(r.title || '')), `Raw produce_events_* title in catalog ${r.key}: ${r.title}`);
     assert(!/^[a-z0-9]+_[a-z0-9_]+$/i.test(String(r.group || '')), `Raw underscore folder group in catalog ${r.key}: ${r.group}`);
+    assert(String(r.group || '') !== '社区机翻 · 待核对标题', `Pending group left in catalog ${r.key}`);
+    assert(!/^(剧情|活动剧情|培育剧情|特别剧情)\s+\d+/.test(String(r.title || '')), `Numeric placeholder title in catalog ${r.key}: ${r.title}`);
   }
   const voicePanelHtml = fs.readFileSync(path.join(root, 'public/story-voice-panel.html'), 'utf8');
   const voiceJs = fs.readFileSync(path.join(root, 'public/story-voice.js'), 'utf8');

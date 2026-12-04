@@ -187,7 +187,7 @@
    if (track?.text) {
     const row = lastRows.find(r => r.index === index);
     const rawLine = String(track.text).trim();
-    emit('currentLine', {speaker:speakerLabel(track.speaker||row?.speaker||''),original:row?.original||rawLine,translation:row?.translation||rawLine});
+    emit('currentLine', {speaker:speakerLabel(track.speaker||row?.speaker||''),original:row?.original||rawLine,translation:row?.translation||rawLine,voice:String(track.voice||'')});
    }
    log.stackTrackOriginal({...track,_logPosition:position});
   };

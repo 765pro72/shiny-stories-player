@@ -78,6 +78,18 @@
     apiKey: ''
   });
   const aiCfg = readJson(AI_KEY, { baseUrl: '', model: 'gpt-4o-mini', apiKey: '' });
+  if (!aiCfg.baseUrl || !aiCfg.apiKey) {
+    try {
+      const globalRaw = localStorage.getItem('story-ai-connections') || window.desktop?.getState?.()?.['story-ai-connections'];
+      const globalParsed = globalRaw ? JSON.parse(globalRaw) : null;
+      const prof = globalParsed?.profiles?.[globalParsed.active];
+      if (prof) {
+        if (!aiCfg.baseUrl && prof.baseURL) aiCfg.baseUrl = String(prof.baseURL).replace(/\/+$/, '');
+        if ((!aiCfg.model || aiCfg.model === 'gpt-4o-mini') && prof.model) aiCfg.model = prof.model;
+        if (!aiCfg.apiKey && prof.apiKey) aiCfg.apiKey = prof.apiKey;
+      }
+    } catch {}
+  }
 
   const $ = s => document.querySelector(s);
   const elIdolName = $('#cmpIdolName');

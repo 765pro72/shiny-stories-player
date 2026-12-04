@@ -179,4 +179,98 @@
   });
 
   $('#wardrobe')?.addEventListener('click', () => queueMicrotask(refreshArchiveUpdateStatus));
+
+  // Global AI API configuration shared across StoryAI, Assistant, Companion, and Shinsekai
+  const gProv = $('#globalAiProvider');
+  const gUrl = $('#globalAiBaseUrl');
+  const gKey = $('#globalAiKey');
+  const gModel = $('#globalAiModel');
+  const gSave = $('#btnGlobalAiSave');
+  const gTest = $('#btnGlobalAiTest');
+  const gStat = $('#globalAiStatus');
+  if (gProv && gUrl && gKey && gModel) {
+    let provList = [];
+    const readConns = () => {
+      try {
+        const raw = localStorage.getItem('story-ai-connections') || window.desktop?.getState?.()?.['story-ai-connections'];
+        return raw ? JSON.parse(raw) : { profiles: {} };
+      } catch { return { profiles: {} }; }
+    };
+    const fillGlobalForm = (pid) => {
+      const saved = readConns();
+      const base = provList.find(p => p.id === pid) || provList[0] || { id: pid || 'deepseek', protocol: 'openai', baseURL: '' };
+      const prof = saved.profiles?.[base.id] || {};
+      gUrl.value = prof.baseURL ?? base.baseURL ?? '';
+      gKey.value = prof.apiKey || '';
+      gModel.value = prof.model || '';
+    };
+    const saveGlobalForm = () => {
+      const pid = gProv.value || 'custom';
+      const base = provList.find(p => p.id === pid) || { id: pid, protocol: 'openai' };
+      const saved = readConns();
+      saved.profiles ||= {};
+      const existing = saved.profiles[pid] || {};
+      const entry = {
+        ...existing,
+        provider: pid,
+        protocol: existing.protocol || base.protocol || 'openai',
+        baseURL: gUrl.value.trim().replace(/\/+$/, ''),
+        apiKey: gKey.value.trim(),
+        model: gModel.value.trim(),
+        maxTokens: existing.maxTokens || 8192,
+        timeout: existing.timeout || 180,
+        stream: existing.stream !== false
+      };
+      saved.profiles[pid] = entry;
+      saved.active = pid;
+      const json = JSON.stringify(saved);
+      try { localStorage.setItem('story-ai-connections', json); } catch {}
+      try { window.desktop?.saveState?.({ 'story-ai-connections': json }); } catch {}
+      try {
+        const compJson = JSON.stringify({ baseUrl: entry.baseURL, model: entry.model, apiKey: entry.apiKey });
+        localStorage.setItem('shiny.companionAiConfig', compJson);
+        window.desktop?.saveState?.({ 'shiny.companionAiConfig': compJson });
+      } catch {}
+      return entry;
+    };
+    fetch('/api/story-ai/providers').then(r => r.json()).then(list => {
+      if (!Array.isArray(list) || !list.length) return;
+      provList = list;
+      gProv.replaceChildren(...list.map(p => new Option(p.name, p.id)));
+      const saved = readConns();
+      const activeId = (saved.active && list.some(p => p.id === saved.active)) ? saved.active : list[0].id;
+      gProv.value = activeId;
+      fillGlobalForm(activeId);
+    }).catch(() => {});
+    gProv.addEventListener('change', () => fillGlobalForm(gProv.value));
+    gSave?.addEventListener('click', () => {
+      saveGlobalForm();
+      if (gStat) gStat.textContent = '已保存，怪文书 / 助手 / 桌宠已同步。';
+    });
+    gTest?.addEventListener('click', async () => {
+      const c = saveGlobalForm();
+      if (!c.baseURL || !c.model) {
+        if (gStat) gStat.textContent = '请先填写 API 地址和模型名称。';
+        return;
+      }
+      gTest.disabled = true;
+      if (gStat) gStat.textContent = '正在测试连接…';
+      try {
+        const r = await fetch('/api/story-ai/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ connection: { ...c, maxTokens: 64, stream: false }, messages: [{ role: 'user', content: 'Reply only OK.' }] })
+        });
+        if (!r.ok) {
+          const err = await r.json().catch(() => ({}));
+          throw new Error(err.error || ('HTTP ' + r.status));
+        }
+        if (gStat) gStat.textContent = '连接成功，已保存为全局默认 API。';
+      } catch (e) {
+        if (gStat) gStat.textContent = '连接失败：' + (e.message || e);
+      } finally {
+        gTest.disabled = false;
+      }
+    });
+  }
 })();

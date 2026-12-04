@@ -177,8 +177,12 @@
     }
   }, true);
 
+  const ICON_SPEAKER = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
+  const ICON_STOP = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+  const ICON_MUTED = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
   let chatVoiceAudio = null;
   let chatVoiceBtn = null;
+  const searchScriptCache = new Map();
 
   function stopChatVoice() {
     if (chatVoiceAudio) {
@@ -191,9 +195,31 @@
       chatVoiceAudio = null;
     }
     if (chatVoiceBtn) {
-      chatVoiceBtn.textContent = '🔊 原声';
+      chatVoiceBtn.innerHTML = ICON_SPEAKER;
       chatVoiceBtn = null;
     }
+  }
+
+  async function resolveLineVoice(key, lineIndex, jpText) {
+    if (!key) return '';
+    try {
+      let rows = searchScriptCache.get(key);
+      if (!rows) {
+        const r = await fetch('/asset-original/json/' + key);
+        if (!r.ok) return '';
+        rows = await r.json();
+        if (Array.isArray(rows)) searchScriptCache.set(key, rows);
+      }
+      if (!Array.isArray(rows)) return '';
+      const rowAtIdx = Number.isInteger(lineIndex) && rows[lineIndex]?.voice ? rows[lineIndex] : null;
+      const norm = s => String(s || '').replace(/[\s\r\n　]/g, '');
+      const target = norm(jpText);
+      const hit = (rowAtIdx && (!target || norm(rowAtIdx.text) === target))
+        ? rowAtIdx
+        : (target ? rows.find(rw => rw?.voice && norm(rw.text) === target) : rowAtIdx);
+      const v = hit?.voice ? String(hit.voice) : '';
+      return v && !['off', 'fade_out', 'none'].includes(v) ? v : '';
+    } catch { return ''; }
   }
 
   function openModal(sub, title, opts = {}) {
@@ -273,11 +299,42 @@
           ${h.trans && h.text ? `<div class="ph-hit-jp">${highlightQuery(h.text, q)}</div>` : ''}
           ${(h.prev || h.next) ? `<div class="ph-hit-ctx">${h.prev ? `前句 [${esc(h.prev.speaker || '…')}]: ${highlightQuery(h.prev.text, q)}<br>` : ''}${h.next ? `后句 [${esc(h.next.speaker || '…')}]: ${highlightQuery(h.next.text, q)}` : ''}</div>` : ''}
           <div class="ph-hit-act-bar">
+            <button type="button" class="ph-hit-act-btn" data-act="voice" title="听原声" aria-label="听原声" style="display:inline-flex;align-items:center;justify-content:center;">${ICON_SPEAKER}</button>
             <button type="button" class="ph-hit-act-btn" data-act="jump">🎬 观看剧情</button>
             <button type="button" class="ph-hit-act-btn" data-act="copy">📋 复制台词</button>
             <button type="button" class="ph-hit-act-btn" data-act="bookmark">❝ 收藏名台词</button>
           </div>
         `;
+
+        card.querySelector('[data-act="voice"]')?.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const btn = e.currentTarget;
+          if (chatVoiceBtn === btn) {
+            stopChatVoice();
+            return;
+          }
+          stopChatVoice();
+          btn.disabled = true;
+          btn.textContent = '…';
+          const v = await resolveLineVoice(h.key, h.lineIndex, h.text);
+          btn.disabled = false;
+          if (!v) {
+            btn.innerHTML = ICON_MUTED;
+            setTimeout(() => { if (chatVoiceBtn !== btn) btn.innerHTML = ICON_SPEAKER; }, 1600);
+            return;
+          }
+          const audio = new Audio('/asset-original/sounds/voice/events/' + v + '.m4a');
+          chatVoiceAudio = audio;
+          chatVoiceBtn = btn;
+          btn.innerHTML = ICON_STOP;
+          audio.onended = () => { if (chatVoiceAudio === audio) stopChatVoice(); };
+          audio.onerror = () => {
+            if (chatVoiceAudio === audio) stopChatVoice();
+            btn.innerHTML = ICON_MUTED;
+            setTimeout(() => { if (chatVoiceBtn !== btn) btn.innerHTML = ICON_SPEAKER; }, 1600);
+          };
+          audio.play().catch(() => { if (chatVoiceAudio === audio) stopChatVoice(); });
+        });
 
         card.querySelector('[data-act="jump"]')?.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -298,11 +355,12 @@
             btn.textContent = '已复制';
           }
         });
-        card.querySelector('[data-act="bookmark"]')?.addEventListener('click', (e) => {
+        card.querySelector('[data-act="bookmark"]')?.addEventListener('click', async (e) => {
           e.stopPropagation();
           const btn = e.currentTarget;
           const cleanZh = cleanScriptText(h.trans || h.text).replace(/\n+/g, ' ');
           const cleanJp = cleanScriptText(h.text).replace(/\n+/g, ' ');
+          const voice = await resolveLineVoice(h.key, h.lineIndex, h.text);
           const quotes = JSON.parse(localStorage.getItem('shiny.quoteBookmarks') || '[]');
           const dup = quotes.some(q => q.storyKey === h.key && q.translation === cleanZh);
           if (!dup) {
@@ -315,6 +373,7 @@
               speaker: h.speaker,
               translation: cleanZh,
               original: cleanJp,
+              voice,
               savedAt: new Date().toISOString().slice(0, 10)
             });
             localStorage.setItem('shiny.quoteBookmarks', JSON.stringify(quotes.slice(0, 300)));
@@ -475,7 +534,7 @@
         b.innerHTML = `
           <div class="ph-bubble-spk">
             <span>${esc(spk)}</span>
-            ${l.voice ? `<button type="button" class="ph-btn ghost" data-voice="${esc(l.voice)}" style="height:20px;padding:0 6px;font-size:10px;">🔊 原声</button>` : ''}
+            ${l.voice ? `<button type="button" class="ph-btn ghost" data-voice="${esc(l.voice)}" title="听原声" aria-label="听原声" style="height:22px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center;">${ICON_SPEAKER}</button>` : ''}
           </div>
           <div class="ph-bubble-zh">${formatScriptHtml(l.trans || l.text)}</div>
           ${l.trans && l.text ? `<div class="ph-bubble-jp">${formatScriptHtml(l.text)}</div>` : ''}
@@ -493,27 +552,27 @@
             const audio = new Audio(vBtn.dataset.voice);
             chatVoiceAudio = audio;
             chatVoiceBtn = vBtn;
-            vBtn.textContent = '🔊 播放中…';
+            vBtn.innerHTML = ICON_STOP;
             audio.onended = () => {
               if (chatVoiceAudio !== audio) return;
               chatVoiceAudio = null;
               chatVoiceBtn = null;
-              vBtn.textContent = '🔊 原声';
+              vBtn.innerHTML = ICON_SPEAKER;
             };
             audio.onerror = () => {
               if (chatVoiceAudio !== audio) return;
               chatVoiceAudio = null;
               chatVoiceBtn = null;
-              vBtn.textContent = '⚠️ 无音频';
+              vBtn.innerHTML = ICON_MUTED;
               setTimeout(() => {
-                if (vBtn.textContent === '⚠️ 无音频') vBtn.textContent = '🔊 原声';
+                if (chatVoiceBtn !== vBtn) vBtn.innerHTML = ICON_SPEAKER;
               }, 1500);
             };
             audio.play().catch(() => {
               if (chatVoiceAudio !== audio) return;
               chatVoiceAudio = null;
               chatVoiceBtn = null;
-              vBtn.textContent = '🔊 原声';
+              vBtn.innerHTML = ICON_SPEAKER;
             });
           });
         }

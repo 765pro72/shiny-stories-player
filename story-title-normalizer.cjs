@@ -339,8 +339,26 @@ const RAW_FOLDER_GROUP_MAP = {
   'produce_communication_auditions': '试镜后'
 };
 
+let _communityOverridesCache = null;
+function loadCommunityOverrides() {
+  if (_communityOverridesCache) return _communityOverridesCache;
+  try {
+    const fs = require('fs');
+    const path = require('path');
+    const p = path.join(__dirname, 'data', 'community-title-overrides.json');
+    if (fs.existsSync(p)) {
+      const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+      _communityOverridesCache = raw && raw.entries ? raw.entries : {};
+      return _communityOverridesCache;
+    }
+  } catch {}
+  _communityOverridesCache = {};
+  return _communityOverridesCache;
+}
+
 function cleanCatalogMetadata(catalog) {
   if (!Array.isArray(catalog)) return { changed: 0 };
+  const overrides = loadCommunityOverrides();
   const normRes = normalizeCatalogTitles(catalog);
   const normGroup = (g) => String(g || '').normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
   const eventGroupMap = new Map();
@@ -354,6 +372,15 @@ function cleanCatalogMetadata(catalog) {
   let fixed = normRes.changed || 0;
   for (const s of catalog) {
     if (!s || typeof s !== 'object') continue;
+    const ov = overrides[s.key];
+    if (ov && (s.group === '社区机翻 · 待核对标题' || /^(剧情|活动剧情|培育剧情|特别剧情)\s+\d+/.test(s.title || '') || s.metadataPending)) {
+      if (ov.title) s.title = ov.title;
+      if (ov.group) s.group = ov.group;
+      if (ov.idol) s.idol = ov.idol;
+      if (ov.category) s.category = ov.category;
+      if (s.metadataPending) delete s.metadataPending;
+      fixed++;
+    }
     if (s.idol && IDOL_CANON_MAP[s.idol]) {
       s.idol = IDOL_CANON_MAP[s.idol];
       fixed++;
