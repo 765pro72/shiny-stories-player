@@ -123,6 +123,53 @@ html[data-theme="dark"] #openMiniStage {
   flex-wrap: wrap;
   gap: 6px;
 }
+.wardrobe-mode-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+.wardrobe-mode-tabs button {
+  border: 0;
+  border-radius: 999px;
+  min-height: 36px;
+  padding: 6px 14px;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  touch-action: manipulation;
+}
+.wardrobe-mode-tabs button[aria-selected="true"] {
+  background: #ffffff;
+  color: #8a4d6b;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1);
+}
+html[data-theme="dark"] .wardrobe-mode-tabs {
+  background: rgba(30, 41, 59, 0.72);
+  border-color: rgba(148, 163, 184, 0.22);
+}
+html[data-theme="dark"] .wardrobe-mode-tabs button {
+  color: #cbd5e1;
+}
+html[data-theme="dark"] .wardrobe-mode-tabs button[aria-selected="true"] {
+  background: #ec4899;
+  color: #ffffff;
+}
+.wardrobe-new-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (pointer: coarse) {
+  .wardrobe-mode-tabs button { min-height: 44px; padding: 8px 15px; }
+}
 @media (max-width: 720px) {
   .wardrobe-stage-btn { margin-left: 0; font-size: 12px; padding: 6px 12px; }
   .chibi-stage-wrap { min-height: 200px; }

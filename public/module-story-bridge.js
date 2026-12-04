@@ -294,23 +294,6 @@
       }
     }
 
-    // B. Wardrobe (model-picker.html) -> Watch Idol Story button
-    if (path.endsWith('model-picker.html')) {
-      const head = document.querySelector('.collection-page-head, main header, aside');
-      if (head && !document.getElementById('btnWardrobeToStory')) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.id = 'btnWardrobeToStory';
-        btn.style.cssText = 'margin-top:6px;padding:5px 12px;border-radius:999px;border:1px solid rgba(16,185,129,0.45);background:rgba(16,185,129,0.14);color:#10b981;font-size:12px;font-weight:700;cursor:pointer;';
-        btn.textContent = '📖 观看该偶像的剧情 ↗';
-        btn.onclick = () => {
-          const activeIdol = document.querySelector('.idol-chip.active, .character-btn.active, [data-idol].active')?.textContent?.trim() || '';
-          navigateShell(`guide.html${activeIdol ? '?q=' + encodeURIComponent(activeIdol) : ''}#archive`);
-        };
-        head.append(btn);
-      }
-    }
-
     // C. Music Jukebox (music.html) -> Read Song's Linked Story + handle ?playSong=
     if (path.endsWith('music.html')) {
       const tagsHost = document.querySelector('.hero-audio-tags');

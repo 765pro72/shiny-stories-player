@@ -6,6 +6,7 @@
   }
   let prefs = readHomePreferences();
   let catalog = [], chibiByOwner = new Map(), signatures = {}, owner, choices = [], filtered = [], page = 0, selected, serial = 0, cardIndex = new Map();
+  let modelMode = 'normal';
   const pageSize = 12; let previewObserver, drawSerial = 0;
   let chibiApp = null, chibiModel = null;
   const isConstrained = document.documentElement.dataset.joytrans === '1' || document.documentElement.dataset.android === '1';
@@ -275,7 +276,8 @@
       previewObserver.observe(card);
     }
     window.UIFlow?.enter($('#modelGrid')); const count = Math.max(1, Math.ceil(filtered.length / pageSize)); $('#page').textContent = `${page + 1} / ${count}`; $('#previous').disabled = page === 0; $('#next').disabled = page + 1 === count;
-    $('#modelCount').textContent = `${owner.name} · ${filtered.length} 套模型与服装`;
+    const modeLabel = modelMode === 'chibi' ? '2D 两头身小人' : '正常立绘模型';
+    $('#modelCount').textContent = `${owner.name} · ${filtered.length} 套${modeLabel}${onlyNewModels ? '（仅看 NEW）' : ''}`;
     document.querySelectorAll('.model-card').forEach(card => card.classList.toggle('active', card.dataset.key === selected?.key));
   }
 
@@ -288,10 +290,54 @@
     }
     return [...unique.values()];
   }
+  function updateModeTabLabels() {
+    const normalN = choices.filter(c => !isChibi(c)).length;
+    const chibiN = choices.filter(c => isChibi(c)).length;
+    const btnNorm = document.querySelector('#wardrobeModeTabs button[data-mode="normal"]');
+    const btnChibi = document.querySelector('#wardrobeModeTabs button[data-mode="chibi"]');
+    if (btnNorm) {
+      btnNorm.textContent = `✨ 正常立绘模型 (${normalN})`;
+      btnNorm.setAttribute('aria-selected', String(modelMode === 'normal'));
+    }
+    if (btnChibi) {
+      btnChibi.textContent = `🐾 2D 两头身小人 (${chibiN})`;
+      btnChibi.setAttribute('aria-selected', String(modelMode === 'chibi'));
+    }
+  }
+  function setModelMode(nextMode, { keepSelection = false } = {}) {
+    modelMode = nextMode === 'chibi' ? 'chibi' : 'normal';
+    $('#modelType').value = '';
+    document.querySelectorAll('#wardrobeScopes button[data-mode-group]').forEach(b => {
+      const match = b.dataset.modeGroup === modelMode;
+      b.hidden = !match;
+      b.setAttribute('aria-pressed', String(match && b.dataset.scope === ''));
+    });
+    const modeChoices = choices.filter(c => modelMode === 'chibi' ? isChibi(c) : !isChibi(c));
+    for (const option of $('#modelRarity').options) {
+      if (!option.value) continue;
+      const n = modeChoices.filter(c => rarity(c) === option.value).length;
+      option.textContent = (option.value === 'other' ? (modelMode === 'chibi' ? '两头身小人' : '其他模型') : option.value) + ' · ' + n;
+      option.disabled = !n;
+    }
+    updateModeTabLabels();
+    filter();
+    if (!keepSelection || !selected || !filtered.some(c => c.key === selected.key)) {
+      if (filtered[0]) pick(filtered[0]);
+      else {
+        destroyChibiStage();
+        $('#selectedImage').hidden = true;
+        $('#previewHint').hidden = false;
+        $('#previewHint').textContent = modelMode === 'chibi' ? '当前角色暂无 2D 两头身小人。' : '当前角色暂无正常立绘模型，可切换「2D 两头身小人」查看。';
+      }
+    }
+  }
   function filter() {
     const query = $('#modelSearch').value.toLowerCase(), type = $('#modelType').value, level = $('#modelRarity').value;
-    document.querySelectorAll('#wardrobeScopes button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scope === type)));
-    const source = onlyNewModels ? getAllModelChoices() : choices;
+    document.querySelectorAll('#wardrobeScopes button[data-mode-group]').forEach(b => {
+      if (b.dataset.modeGroup === modelMode) b.setAttribute('aria-pressed', String(b.dataset.scope === type));
+    });
+    const baseSource = onlyNewModels ? getAllModelChoices() : choices;
+    const source = baseSource.filter(c => modelMode === 'chibi' ? isChibi(c) : !isChibi(c));
     filtered = source.filter(c => (!onlyNewModels || window.ShinyNewBadges?.isNew('models', c.path)) && (!type || kind(c) === type) && (!level || rarity(c) === level) && `${c.label} ${c.id} ${c.key}`.toLowerCase().includes(query));
     filtered.sort((a, b) => (window.ShinyNewBadges?.isNew('models', b.path) ? 1 : 0) - (window.ShinyNewBadges?.isNew('models', a.path) ? 1 : 0));
     page = 0; draw();
@@ -306,21 +352,22 @@
     choices = [...unique.values()];
     document.querySelectorAll('#idolIndex button').forEach(button => button.classList.toggle('active', button.dataset.id === person.id));
     $('#modelSearch').value = ''; $('#modelType').value = ''; $('#modelRarity').value = '';
-    for (const option of $('#modelRarity').options) {
-      if (!option.value) continue;
-      const n = choices.filter(c => rarity(c) === option.value).length;
-      option.textContent = (option.value === 'other' ? '其他模型' : option.value) + ' · ' + n;
-      option.disabled = !n;
-    }
-    selected = null; filter();
+    selected = null;
+    const normalCount = choices.filter(c => !isChibi(c)).length;
+    const chibiCount = choices.filter(c => isChibi(c)).length;
+    const targetMode = (person.id === 'special' || (normalCount === 0 && chibiCount > 0))
+      ? 'chibi'
+      : (modelMode === 'chibi' && chibiCount > 0 ? 'chibi' : 'normal');
+    setModelMode(targetMode, { keepSelection: false });
     const previous = target === 'home' ? prefs.members?.[slot]?.outfit || prefs.outfit : params.get('outfit');
-    const firstPick = choices.find(c => c.key === previous) || choices[0];
+    const firstPick = filtered.find(c => c.key === previous) || filtered[0];
     if (firstPick) pick(firstPick);
   }
 
   $('#modelSearch').oninput = filter; $('#modelType').onchange = filter; $('#modelRarity').onchange = filter;
   $('#previous').onclick = () => { page--; draw(); }; $('#next').onclick = () => { page++; draw(); };
   document.querySelectorAll('#wardrobeScopes button').forEach(b => b.onclick = () => { $('#modelType').value = b.dataset.scope; filter(); });
+  document.querySelectorAll('#wardrobeModeTabs button').forEach(b => b.onclick = () => { setModelMode(b.dataset.mode, { keepSelection: false }); });
   $('#applyModel').onclick = () => applyOutfit(selected);
   $('#setCompanionChibi')?.addEventListener('click', () => applyAsCompanionChibi(selected));
   $('#openMiniStage')?.addEventListener('click', () => {
@@ -362,7 +409,7 @@
       const btnNew = document.getElementById('btnOnlyNewModels');
       if (btnNew) {
         btnNew.hidden = n <= 0 && !onlyNewModels;
-        btnNew.textContent = onlyNewModels ? `✨ 显示全部 (${choices.length})` : `✨ 仅看 NEW (${n})`;
+        btnNew.textContent = onlyNewModels ? `✨ 退出仅看 NEW` : `✨ 仅看 NEW (${n})`;
         btnNew.classList.toggle('is-active', onlyNewModels);
       }
       document.querySelectorAll('#idolIndex button').forEach(b => {
@@ -383,22 +430,44 @@
       await window.ShinyNewBadges.ready;
       window.ShinyNewBadges.reconcile('models', every.map(o => o.path));
       const headEl = document.querySelector('.model-results .collection-heading');
-      if (headEl && !document.getElementById('btnOnlyNewModels')) {
-        const onlyBtn = document.createElement('button');
-        onlyBtn.type = 'button';
-        onlyBtn.id = 'btnOnlyNewModels';
-        onlyBtn.className = 'btn-clear-new-badges';
-        onlyBtn.onclick = () => { onlyNewModels = !onlyNewModels; syncModelNewIndicators(); filter(); };
-        headEl.append(onlyBtn);
+      if (headEl) {
+        let newActions = headEl.querySelector('.wardrobe-new-actions');
+        if (!newActions) {
+          newActions = document.createElement('div');
+          newActions.className = 'wardrobe-new-actions';
+          headEl.append(newActions);
+        }
+        if (!document.getElementById('btnOnlyNewModels')) {
+          const onlyBtn = document.createElement('button');
+          onlyBtn.type = 'button';
+          onlyBtn.id = 'btnOnlyNewModels';
+          onlyBtn.className = 'btn-filter-new-badges';
+          onlyBtn.onclick = () => {
+            onlyNewModels = !onlyNewModels;
+            if (onlyNewModels) {
+              const allNew = getAllModelChoices().filter(c => window.ShinyNewBadges?.isNew('models', c.path));
+              const hasCurMode = allNew.some(c => modelMode === 'chibi' ? isChibi(c) : !isChibi(c));
+              if (!hasCurMode && allNew.length) {
+                setModelMode(isChibi(allNew[0]) ? 'chibi' : 'normal', { keepSelection: false });
+              }
+            }
+            syncModelNewIndicators();
+            filter();
+          };
+          newActions.append(onlyBtn);
+        }
+        window.ShinyNewBadges.mountClearButton(newActions, 'models', () => { onlyNewModels = false; syncModelNewIndicators(); filter(); });
       }
-      window.ShinyNewBadges.mountClearButton(headEl, 'models', () => { onlyNewModels = false; syncModelNewIndicators(); filter(); });
       window.ShinyNewBadges.onChange(() => { syncModelNewIndicators(); draw(); });
     }
     catalog = allWithSpecial;
     for (const person of catalog) {
       const button = document.createElement('button');
       button.dataset.id = person.id;
-      button.textContent = person.name;
+      const nameSpan = document.createElement('span');
+      nameSpan.className = 'idol-pick-name';
+      nameSpan.textContent = person.name;
+      button.append(nameSpan);
       button.onclick = () => { onlyNewModels = false; chooseOwner(person); syncModelNewIndicators(); };
       $('#idolIndex').append(button);
     }

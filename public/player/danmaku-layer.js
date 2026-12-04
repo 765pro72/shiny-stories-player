@@ -2,22 +2,32 @@
    Step-Anchored Bilibili Danmaku Engine for ShinyScenarioViewer
    - Anchors danmaku onto (step, delayMs) so manual clicks never spoil future lines
    - Cancels un-fired timers from prior step on fast click
-   - Supports silent background refresh + on-demand BV import
+   - Compact Bilibili-style Top-Layer <dialog> popover (zero backdrop-filter)
    ═══════════════════════════════════════════════════════════════════════════ */
 (() => {
   'use strict';
 
   const PREF_KEY = 'shiny.danmaku.settings';
-  const MAX_POOL = 32;
+  const MAX_POOL = 36;
+  const SPEED_STEPS = [0.6, 0.8, 1.0, 1.25, 1.55];
+  const SPEED_LABELS = ['极慢', '较慢', '适中', '较快', '极快'];
+  const AREA_STEPS = [0.25, 0.5, 0.75, 1.0];
   const DEFAULTS = {
     enabled: true,
     opacity: 0.85,
-    area: 0.35,
+    area: 0.5,
     fontScale: 1,
     speed: 1,
     offsetMs: 0,
     maxOnScreen: 24,
-    blockedWords: ''
+    blockedWords: '',
+    blockScroll: false,
+    blockTop: false,
+    blockBottom: false,
+    blockColor: false,
+    scaleWithScreen: true,
+    protectSubtitle: true,
+    antiOverlap: true
   };
 
   function loadSettings() {
@@ -34,6 +44,7 @@
   }
 
   let stageEl = null;
+  let allItems = [];
   let byStep = new Map();
   let sources = [];
   let totalCount = 0;
@@ -43,10 +54,17 @@
   let activeNodes = new Set();
   let laneFreeAt = [];
   let topLaneFreeAt = [];
+  let bottomLaneFreeAt = [];
   const pool = [];
+  let toolbarGroup = null;
+  let toolbarToggleBtn = null;
   let toolbarBtn = null;
+  let fsBtn = null;
   let standaloneBtn = null;
   let panelHost = null;
+  let activeTab = 'settings'; // 'settings' | 'list' | 'sources'
+  let listQuery = '';
+  let listLimit = 250;
   let statusMsg = '';
   let candidates = [];
   let candLoadedForKey = '';
@@ -54,6 +72,13 @@
   let candQuery = '';
   const expandedPages = new Map();
   const selectedPageByBv = new Map();
+
+  function getTargetDoc() {
+    try {
+      if (parent && parent !== window && parent.document?.body) return parent.document;
+    } catch {}
+    return document;
+  }
 
   function ensureStage() {
     if (stageEl && stageEl.isConnected) return stageEl;
@@ -68,7 +93,9 @@
     if (!stageEl) return;
     const canvas = document.getElementById('ShinyColors');
     const r = canvas ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
-    const areaHeight = Math.max(80, Math.round(r.height * (Number(settings.area) || 0.35)));
+    const rawArea = Number(settings.area) || 0.5;
+    const effectiveArea = settings.protectSubtitle ? Math.min(rawArea, 0.72) : rawArea;
+    const areaHeight = Math.max(80, Math.round(r.height * effectiveArea));
     stageEl.style.left = `${Math.round(r.left)}px`;
     stageEl.style.top = `${Math.round(r.top)}px`;
     stageEl.style.width = `${Math.round(r.width)}px`;
@@ -86,6 +113,7 @@
     for (const node of [...activeNodes]) releaseNode(node);
     laneFreeAt = [];
     topLaneFreeAt = [];
+    bottomLaneFreeAt = [];
   }
 
   function acquireNode() {
@@ -100,6 +128,8 @@
     if (!node) return;
     activeNodes.delete(node);
     node.className = 'dm-item';
+    node.style.top = '';
+    node.style.bottom = '';
     node.style.animationDuration = '';
     node.onanimationend = null;
     try { node.remove(); } catch {}
@@ -109,7 +139,7 @@
   function getBlockedList() {
     return String(settings.blockedWords || '')
       .split(/[,，\n]+/)
-      .map(s => s.trim().toLowerCase())
+      .map(s => s.trim())
       .filter(Boolean);
   }
 
@@ -117,13 +147,26 @@
     const words = getBlockedList();
     if (!words.length) return false;
     const low = String(text || '').toLowerCase();
-    return words.some(w => low.includes(w));
+    return words.some(w => low.includes(w.toLowerCase()));
   }
 
-  function pickLane(laneArr, count, now) {
+  function isTypeBlocked(item) {
+    const m = Number(item.mode) || 1;
+    if (m === 5 && settings.blockTop) return true;
+    if (m === 4 && settings.blockBottom) return true;
+    if (m !== 4 && m !== 5 && settings.blockScroll) return true;
+    if (settings.blockColor) {
+      const c = String(item.color || '#ffffff').trim().toLowerCase();
+      if (c && c !== '#fff' && c !== '#ffffff' && c !== 'white') return true;
+    }
+    return false;
+  }
+
+  function pickLane(laneArr, count, now, allowOverlap) {
     for (let i = 0; i < count; i++) {
       if ((laneArr[i] || 0) <= now) return i;
     }
+    if (!allowOverlap) return -1;
     let best = 0;
     for (let i = 1; i < count; i++) {
       if ((laneArr[i] || 0) < (laneArr[best] || 0)) best = i;
@@ -133,44 +176,63 @@
 
   function spawnDanmaku(item) {
     if (!settings.enabled || !item || !item.text) return;
-    if (isBlocked(item.text)) return;
+    if (isTypeBlocked(item) || isBlocked(item.text)) return;
     if (activeNodes.size >= (Number(settings.maxOnScreen) || 24)) return;
     const stage = ensureStage();
     syncStageBounds();
 
-    const node = acquireNode();
-    if (!node) return;
-
     const stageW = stage.clientWidth || window.innerWidth;
     const stageH = stage.clientHeight || 200;
-    const basePx = Math.max(13, Math.min(24, Math.round(stageW / 46)));
-    const fontPx = Math.round(basePx * (Number(settings.fontScale) || 1));
+    const basePx = settings.scaleWithScreen !== false
+      ? Math.max(13, Math.min(24, Math.round(stageW / 46)))
+      : 20;
+    const fontPx = Math.max(10, Math.round(basePx * (Number(settings.fontScale) || 1)));
     const laneH = Math.round(fontPx * 1.42);
     const laneCount = Math.max(2, Math.floor(stageH / laneH));
     const now = performance.now();
+    const allowOverlap = settings.antiOverlap === false;
+
+    const mode = Number(item.mode) || 1;
+    let chosenLane = -1;
+    if (mode === 5) {
+      chosenLane = pickLane(topLaneFreeAt, Math.min(4, laneCount), now, allowOverlap);
+    } else if (mode === 4) {
+      chosenLane = pickLane(bottomLaneFreeAt, Math.min(4, laneCount), now, allowOverlap);
+    } else {
+      chosenLane = pickLane(laneFreeAt, laneCount, now, allowOverlap);
+    }
+    if (chosenLane < 0) return;
+
+    const node = acquireNode();
+    if (!node) return;
 
     node.textContent = item.text;
     node.style.fontSize = `${fontPx}px`;
     node.style.color = item.color || '#FFFFFF';
 
-    const isStatic = item.mode === 4 || item.mode === 5;
     stage.appendChild(node);
     activeNodes.add(node);
 
-    if (isStatic) {
-      const lane = pickLane(topLaneFreeAt, Math.min(3, laneCount), now);
-      topLaneFreeAt[lane] = now + 3800;
-      node.style.top = `${lane * laneH + 4}px`;
+    if (mode === 5) {
+      topLaneFreeAt[chosenLane] = now + 3800;
+      node.style.top = `${chosenLane * laneH + 4}px`;
+      node.style.bottom = '';
+      node.classList.add('is-static');
+      node.style.animationDuration = '4s';
+    } else if (mode === 4) {
+      bottomLaneFreeAt[chosenLane] = now + 3800;
+      node.style.top = '';
+      node.style.bottom = `${chosenLane * laneH + 6}px`;
       node.classList.add('is-static');
       node.style.animationDuration = '4s';
     } else {
       const textW = Math.max(40, node.offsetWidth || (item.text.length * fontPx));
       const baseDur = (6.8 / (Number(settings.speed) || 1));
-      const durSec = Math.max(4.0, Math.min(11.0, baseDur + (textW / Math.max(300, stageW)) * 1.5));
-      const lane = pickLane(laneFreeAt, laneCount, now);
+      const durSec = Math.max(3.4, Math.min(12.5, baseDur + (textW / Math.max(300, stageW)) * 1.5));
       const enterTimeMs = (textW / (stageW + textW)) * durSec * 1000 + 350;
-      laneFreeAt[lane] = now + enterTimeMs;
-      node.style.top = `${lane * laneH + 4}px`;
+      laneFreeAt[chosenLane] = now + enterTimeMs;
+      node.style.top = `${chosenLane * laneH + 4}px`;
+      node.style.bottom = '';
       node.style.setProperty('--dm-start-x', `${stageW + 12}px`);
       node.style.setProperty('--dm-end-x', `${-(textW + 24)}px`);
       node.classList.add('is-scroll');
@@ -224,11 +286,26 @@
     }
   }
 
+  function toggleEnabled(forceVal) {
+    settings.enabled = forceVal !== undefined ? !!forceVal : !settings.enabled;
+    saveSettings();
+    syncStageBounds();
+    if (!settings.enabled) {
+      clearTimers();
+      clearActiveNodes();
+    } else {
+      const curStep = window.ScenarioBridge?.player?._trackManager?._current;
+      if (Number.isInteger(curStep) && byStep.has(curStep)) scheduleStep(curStep);
+    }
+    updateTriggers();
+  }
+
   function ingestPayload(data) {
     if (!data) return;
     sources = Array.isArray(data.sources) ? data.sources : [];
     canRefresh = Boolean(data.canRefresh || sources.length);
     const items = Array.isArray(data.items) ? data.items : [];
+    allItems = items.slice().sort((a, b) => (Number(a.step) - Number(b.step)) || ((a.delayMs || 0) - (b.delayMs || 0)));
     totalCount = items.length;
     byStep = new Map();
     for (const it of items) {
@@ -238,32 +315,70 @@
       byStep.get(st).push(it);
     }
     updateTriggers();
-    if (panelHost && !panelHost.hidden) renderPanel();
+    if (isPanelOpen()) renderPanel();
   }
 
   function updateTriggers() {
-    const label = totalCount > 0 ? `💬 弹幕 ${totalCount}` : '💬 弹幕';
+    if (toolbarToggleBtn) {
+      toolbarToggleBtn.textContent = settings.enabled ? '弹 开' : '弹 关';
+      toolbarToggleBtn.classList.toggle('is-on', !!settings.enabled);
+      toolbarToggleBtn.setAttribute('aria-pressed', String(!!settings.enabled));
+    }
+    const label = totalCount > 0 ? `⚙ 弹幕 ${totalCount}` : '⚙ 弹幕';
     if (toolbarBtn) toolbarBtn.textContent = label;
-    if (standaloneBtn) standaloneBtn.textContent = label;
+    if (fsBtn) fsBtn.textContent = totalCount > 0 ? `💬 弹幕 ${totalCount}` : '💬 弹幕';
+    if (standaloneBtn) standaloneBtn.textContent = totalCount > 0 ? `💬 弹幕 ${totalCount}` : '💬 弹幕';
   }
 
   function mountTriggers() {
     let hostToolbar = null;
+    let hostFsControls = null;
     try {
-      hostToolbar = frameElement?.closest('dialog,section')?.querySelector('.toolbar')
-        || parent.document.querySelector('#viewer .toolbar,#storyViewer .toolbar');
+      const hostWin = frameElement?.closest('dialog,section');
+      hostToolbar = hostWin?.querySelector('.toolbar') || parent.document.querySelector('#viewer .toolbar,#storyViewer .toolbar');
+      hostFsControls = parent.document.querySelector('#fullscreenControls');
     } catch {}
 
     if (hostToolbar) {
+      hostToolbar.querySelector('.dm-toolbar-group')?.remove();
       hostToolbar.querySelector('.dm-toolbar-btn')?.remove();
       const doc = hostToolbar.ownerDocument;
+      toolbarGroup = doc.createElement('span');
+      toolbarGroup.className = 'dm-toolbar-group';
+
+      toolbarToggleBtn = doc.createElement('button');
+      toolbarToggleBtn.type = 'button';
+      toolbarToggleBtn.className = 'dm-toolbar-toggle';
+      toolbarToggleBtn.title = '一键开启/关闭弹幕';
+      toolbarToggleBtn.onclick = () => {
+        toggleEnabled();
+        if (isPanelOpen()) {
+          const master = panelHost?.querySelector('#dmMasterSwitch');
+          if (master) master.checked = settings.enabled;
+        }
+      };
+
       toolbarBtn = doc.createElement('button');
       toolbarBtn.type = 'button';
       toolbarBtn.className = 'dm-toolbar-btn';
-      toolbarBtn.title = '弹幕设置与 B站切片导入';
+      toolbarBtn.title = '弹幕设置、弹幕列表与 B站换源';
       toolbarBtn.onclick = openPanel;
-      hostToolbar.append(toolbarBtn);
+
+      toolbarGroup.append(toolbarToggleBtn, toolbarBtn);
+      hostToolbar.append(toolbarGroup);
     }
+
+    if (hostFsControls) {
+      hostFsControls.querySelector('.dm-fs-btn')?.remove();
+      const doc = hostFsControls.ownerDocument;
+      fsBtn = doc.createElement('button');
+      fsBtn.type = 'button';
+      fsBtn.className = 'dm-fs-btn';
+      fsBtn.title = '弹幕设置与选源';
+      fsBtn.onclick = openPanel;
+      hostFsControls.append(fsBtn);
+    }
+
     if (!standaloneBtn) {
       standaloneBtn = document.createElement('button');
       standaloneBtn.type = 'button';
@@ -274,32 +389,52 @@
     updateTriggers();
   }
 
+  function isPanelOpen() {
+    return Boolean(panelHost && panelHost.open);
+  }
+
   function ensurePanelHost() {
-    if (panelHost && panelHost.isConnected) return panelHost;
-    let targetDoc = document;
-    try {
-      if (parent && parent !== window && parent.document?.body) targetDoc = parent.document;
-    } catch {}
-    panelHost = targetDoc.createElement('div');
-    panelHost.className = 'dm-panel-backdrop';
-    panelHost.hidden = true;
-    panelHost.addEventListener('click', (e) => {
-      if (e.target === panelHost) closePanel();
-    });
+    const targetDoc = getTargetDoc();
     if (targetDoc !== document && !targetDoc.querySelector('link[href="/player/danmaku-layer.css"]')) {
       const link = targetDoc.createElement('link');
       link.rel = 'stylesheet';
       link.href = '/player/danmaku-layer.css';
       targetDoc.head.appendChild(link);
     }
-    targetDoc.body.appendChild(panelHost);
+    const mountParent = targetDoc.fullscreenElement || targetDoc.body;
+
+    if (!panelHost || panelHost.ownerDocument !== targetDoc) {
+      panelHost = targetDoc.createElement('dialog');
+      panelHost.className = 'dm-panel-dialog';
+      panelHost.setAttribute('aria-label', '弹幕控制台');
+      let pointerStartedOnBackdrop = false;
+      panelHost.addEventListener('pointerdown', (e) => {
+        pointerStartedOnBackdrop = (e.target === panelHost);
+      });
+      panelHost.addEventListener('click', (e) => {
+        if (pointerStartedOnBackdrop && e.target === panelHost) closePanel();
+        pointerStartedOnBackdrop = false;
+      });
+      panelHost.addEventListener('cancel', (e) => {
+        e.preventDefault();
+        closePanel();
+      });
+    }
+    if (panelHost.parentNode !== mountParent) {
+      if (panelHost.open) {
+        try { panelHost.close(); } catch {}
+      }
+      mountParent.appendChild(panelHost);
+    }
     return panelHost;
   }
 
   function openPanel() {
     const host = ensurePanelHost();
-    host.hidden = false;
     renderPanel();
+    if (!host.open) {
+      try { host.showModal(); } catch { host.setAttribute('open', ''); }
+    }
     const curKey = window.ScenarioBridge?.key || '';
     if (curKey && candLoadedForKey !== curKey && !candLoading) {
       loadCandidates('');
@@ -307,7 +442,12 @@
   }
 
   function closePanel() {
-    if (panelHost) panelHost.hidden = true;
+    if (!panelHost) return;
+    if (panelHost.open) {
+      try { panelHost.close(); } catch { panelHost.removeAttribute('open'); }
+    } else {
+      panelHost.removeAttribute('open');
+    }
   }
 
   function formatSec(sec) {
@@ -322,7 +462,7 @@
     const curKey = window.ScenarioBridge?.key || '';
     if (!curKey) return;
     candLoading = true;
-    renderPanel();
+    if (isPanelOpen() && activeTab === 'sources') renderPanel();
     try {
       const q = queryOverride !== undefined ? String(queryOverride).trim() : '';
       const url = `/api/danmaku/candidates?key=${encodeURIComponent(curKey)}${q ? '&q=' + encodeURIComponent(q) : ''}`;
@@ -337,7 +477,7 @@
       statusMsg = '搜索候选视频失败：' + (e.message || e);
     } finally {
       candLoading = false;
-      if (panelHost && !panelHost.hidden) renderPanel();
+      if (isPanelOpen()) renderPanel();
     }
   }
 
@@ -384,18 +524,146 @@
     } catch (e) {
       statusMsg = '切换失败：' + (e.message || e);
     }
-    if (panelHost && !panelHost.hidden) renderPanel();
+    if (isPanelOpen()) renderPanel();
   }
 
   function esc(s) {
     return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
 
-  function renderPanel() {
-    const host = ensurePanelHost();
+  function closestIdx(arr, val) {
+    let best = 0, diff = Infinity;
+    for (let i = 0; i < arr.length; i++) {
+      const d = Math.abs(arr[i] - val);
+      if (d < diff) { diff = d; best = i; }
+    }
+    return best;
+  }
+
+  function renderSettingsTab() {
+    const areaIdx = closestIdx(AREA_STEPS, Number(settings.area) || 0.5);
+    const spdIdx = closestIdx(SPEED_STEPS, Number(settings.speed) || 1.0);
+    const words = getBlockedList();
+    const chipsHtml = words.length
+      ? words.map((w, idx) => `<span class="dm-word-chip">${esc(w)}<button type="button" data-dm-delword="${idx}" aria-label="删除屏蔽词 ${esc(w)}">×</button></span>`).join('')
+      : '<span class="dm-words-empty">暂无屏蔽词</span>';
+
+    const typeTile = (key, icon, label, isBlockedFlag) => `
+      <button type="button" class="dm-type-tile ${isBlockedFlag ? 'is-blocked' : 'is-allowed'}" data-dm-type="${key}" aria-pressed="${!isBlockedFlag}">
+        <span class="dm-type-icon">${icon}</span>
+        <span class="dm-type-name">${label}</span>
+      </button>`;
+
+    return `
+      <div class="dm-sec-label">按类型过滤（点击屏蔽/恢复）</div>
+      <div class="dm-type-grid">
+        ${typeTile('blockScroll', '⇄', '滚动', settings.blockScroll)}
+        ${typeTile('blockTop', '⬆', '顶部', settings.blockTop)}
+        ${typeTile('blockBottom', '⬇', '底部', settings.blockBottom)}
+        ${typeTile('blockColor', '🎨', '彩色', settings.blockColor)}
+      </div>
+
+      <div class="dm-checks-row">
+        <label class="dm-check-opt"><input type="checkbox" id="dmChkScale" ${settings.scaleWithScreen !== false ? 'checked' : ''}><span>随屏缩放</span></label>
+        <label class="dm-check-opt"><input type="checkbox" id="dmChkProtect" ${settings.protectSubtitle !== false ? 'checked' : ''}><span>防挡字幕</span></label>
+        <label class="dm-check-opt"><input type="checkbox" id="dmChkOverlap" ${settings.antiOverlap !== false ? 'checked' : ''}><span>防重叠</span></label>
+      </div>
+
+      <div class="dm-sliders">
+        <div class="dm-slider-row">
+          <span class="dm-slider-lbl">显示区域</span>
+          <input type="range" id="dmRangeArea" min="0" max="${AREA_STEPS.length - 1}" step="1" value="${areaIdx}">
+          <span class="dm-slider-val" id="dmValArea">${Math.round(AREA_STEPS[areaIdx] * 100)}%</span>
+        </div>
+        <div class="dm-slider-row">
+          <span class="dm-slider-lbl">不透明度</span>
+          <input type="range" id="dmRangeOpacity" min="10" max="100" step="5" value="${Math.round((Number(settings.opacity) || 0.85) * 100)}">
+          <span class="dm-slider-val" id="dmValOpacity">${Math.round((Number(settings.opacity) || 0.85) * 100)}%</span>
+        </div>
+        <div class="dm-slider-row">
+          <span class="dm-slider-lbl">弹幕字号</span>
+          <input type="range" id="dmRangeFont" min="50" max="150" step="5" value="${Math.round((Number(settings.fontScale) || 1) * 100)}">
+          <span class="dm-slider-val" id="dmValFont">${Math.round((Number(settings.fontScale) || 1) * 100)}%</span>
+        </div>
+        <div class="dm-slider-row">
+          <span class="dm-slider-lbl">弹幕速度</span>
+          <input type="range" id="dmRangeSpeed" min="0" max="${SPEED_STEPS.length - 1}" step="1" value="${spdIdx}">
+          <span class="dm-slider-val" id="dmValSpeed">${SPEED_LABELS[spdIdx]}</span>
+        </div>
+        <div class="dm-slider-row">
+          <span class="dm-slider-lbl">同屏上限</span>
+          <input type="range" id="dmRangeMax" min="8" max="48" step="2" value="${Number(settings.maxOnScreen) || 24}">
+          <span class="dm-slider-val" id="dmValMax">${Number(settings.maxOnScreen) || 24}条</span>
+        </div>
+        <div class="dm-slider-row">
+          <span class="dm-slider-lbl">时间微调</span>
+          <input type="range" id="dmRangeOffset" min="-5000" max="5000" step="250" value="${Number(settings.offsetMs) || 0}">
+          <span class="dm-slider-val" id="dmValOffset">${((Number(settings.offsetMs) || 0) / 1000).toFixed(1)}s</span>
+          <button type="button" class="dm-mini-btn" id="dmOffsetZero">归零</button>
+        </div>
+      </div>
+
+      <div class="dm-words-box">
+        <div class="dm-words-head">
+          <span>屏蔽词管理</span>
+          ${words.length ? '<button type="button" class="dm-link-btn" id="dmClearWords">清空</button>' : ''}
+        </div>
+        <div class="dm-words-add">
+          <input type="text" id="dmWordInput" placeholder="输入屏蔽关键词，回车添加">
+          <button type="button" id="dmAddWordBtn">添加</button>
+        </div>
+        <div class="dm-words-chips">${chipsHtml}</div>
+      </div>
+
+      <div class="dm-settings-foot">
+        <button type="button" class="dm-reset-btn" id="dmResetDefaults">恢复默认设置</button>
+      </div>
+    `;
+  }
+
+  function renderListTab() {
+    const q = listQuery.trim().toLowerCase();
+    const matched = q ? allItems.filter(it => String(it.text || '').toLowerCase().includes(q)) : allItems;
+    const shown = matched.slice(0, listLimit);
+    const srcInfo = sources.length
+      ? sources.map(s => `<a href="https://www.bilibili.com/video/${esc(s.bvid)}?p=${Number(s.page) || 1}" target="_blank" rel="noopener">${esc(s.bvid)} P${Number(s.page) || 1}</a>`).join(' / ')
+      : '暂无关联视频';
+
+    const rowsHtml = shown.length
+      ? shown.map(it => {
+          const delaySec = ((Number(it.delayMs) || 0) / 1000).toFixed(1) + 's';
+          return `<div class="dm-list-row" data-dm-jump="${Number(it.step)}">
+            <span class="dm-list-step">#${Number(it.step) + 1}</span>
+            <span class="dm-list-text" style="color:${esc(it.color || '#f8fafc')}">${esc(it.text)}</span>
+            <span class="dm-list-delay">+${delaySec}</span>
+          </div>`;
+        }).join('')
+      : '<div class="dm-cand-empty">暂无匹配的弹幕内容</div>';
+
+    const moreHtml = matched.length > shown.length
+      ? `<button type="button" class="dm-more-btn" id="dmListMore">显示更多（剩余 ${matched.length - shown.length} 条）</button>`
+      : '';
+
+    return `
+      <div class="dm-list-toolbar">
+        <input type="search" id="dmListSearch" value="${esc(listQuery)}" placeholder="搜索弹幕内容…">
+        ${canRefresh ? '<button type="button" class="dm-mini-btn is-accent" id="dmRefreshBtn">🔄 刷新</button>' : ''}
+      </div>
+      <div class="dm-list-src">来源：${srcInfo}（共 ${matched.length} 条）</div>
+      <div class="dm-list-header">
+        <span>句次</span><span>弹幕内容</span><span>延迟</span>
+      </div>
+      <div class="dm-list-body">
+        ${rowsHtml}
+        ${moreHtml}
+      </div>
+    `;
+  }
+
+  function renderSourcesTab() {
     const srcHtml = sources.length
-      ? sources.map(s => `<div>来源：<a href="https://www.bilibili.com/video/${esc(s.bvid)}?p=${Number(s.page) || 1}" target="_blank" rel="noopener">${esc(s.bvid)} P${Number(s.page) || 1}</a> · ${esc(s.part || s.title || '')}（${s.count || 0} 条 · 匹配度 ${esc(s.confidence || 'ok')}）</div>`).join('')
-      : '<div>暂无已关联弹幕，可在下方选择视频或粘贴 B站 BV 号导入。</div>';
+      ? sources.map(s => `<div>当前：<a href="https://www.bilibili.com/video/${esc(s.bvid)}?p=${Number(s.page) || 1}" target="_blank" rel="noopener">${esc(s.bvid)} P${Number(s.page) || 1}</a> · ${esc(s.part || s.title || '')}（${s.count || 0} 条 · ${esc(s.confidence || 'ok')}）</div>`).join('')
+      : '<div>暂无已关联弹幕，可搜索 B站视频或粘贴 BV 号导入。</div>';
 
     const originLabel = { active: '当前使用', guide: '攻略收录', search: 'B站搜索' };
     const candHtml = candLoading
@@ -405,8 +673,8 @@
             const pagesList = expandedPages.get(c.bvid);
             const curPage = selectedPageByBv.get(c.bvid) || c.page || 0;
             const metaParts = [];
-            if (c.author) metaParts.push(`UP: ${esc(c.author)}`);
-            if (c.danmaku > 0) metaParts.push(`💬 ${c.danmaku} 弹幕`);
+            if (c.author) metaParts.push(esc(c.author));
+            if (c.danmaku > 0) metaParts.push(`💬 ${c.danmaku}`);
             const durStr = c.durationText || formatSec(c.duration);
             if (durStr) metaParts.push(`⏱ ${esc(durStr)}`);
             const pageSelectHtml = Array.isArray(pagesList) && pagesList.length > 1
@@ -421,191 +689,278 @@
                 <div class="dm-cand-meta">${metaParts.join(' · ') || esc(c.bvid)}</div>
                 ${pageSelectHtml}
                 <div class="dm-cand-actions">
-                  <button type="button" class="dm-chip-btn is-primary" data-dm-use="${esc(c.bvid)}">${c.active ? '重新对齐' : '使用此视频'}</button>
+                  <button type="button" class="dm-chip-btn is-primary" data-dm-use="${esc(c.bvid)}">${c.active ? '重新对齐' : '使用'}</button>
                   <button type="button" class="dm-chip-btn" data-dm-merge="${esc(c.bvid)}">+ 合并</button>
                   <button type="button" class="dm-chip-btn" data-dm-pages="${esc(c.bvid)}">选分P</button>
                 </div>
               </div>
             `;
           }).join('')
-        : '<div class="dm-cand-empty">未找到候选视频，可修改上方关键词重新搜索，或直接粘贴 BV 号。</div>';
+        : '<div class="dm-cand-empty">未找到候选视频，可修改关键词或直接粘贴 BV 号。</div>';
+
+    return `
+      <div class="dm-sources">
+        ${srcHtml}
+        ${canRefresh ? '<div style="margin-top:6px;"><button type="button" class="dm-chip-btn" id="dmRefreshBtnSrc">🔄 立即检查新弹幕</button></div>' : ''}
+      </div>
+      <div class="dm-search-row">
+        <input type="text" id="dmSearchInput" value="${esc(candQuery)}" placeholder="搜索 B站视频（如：闪耀色彩 浅仓透）">
+        <button type="button" id="dmSearchBtn">搜 B站</button>
+      </div>
+      <div class="dm-cand-list">${candHtml}</div>
+      <div class="dm-import-box">
+        <input type="text" id="dmBvInput" placeholder="粘贴 BV 号或链接（可带 ?p=2）">
+        <button type="button" id="dmImportReplaceBtn">替换</button>
+        <button type="button" class="is-secondary" id="dmImportMergeBtn">+ 合并</button>
+      </div>
+    `;
+  }
+
+  async function triggerRefresh() {
+    statusMsg = '正在检查 B站最新弹幕…';
+    renderPanel();
+    try {
+      const r = await fetch('/api/danmaku/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: window.ScenarioBridge?.key, force: true })
+      });
+      const j = await r.json();
+      if (!j.ok) throw Error(j.error || '检查失败');
+      ingestPayload({ ...j, canRefresh: true });
+      statusMsg = j.added > 0 ? `已更新 ${j.added} 条新弹幕（共 ${j.total} 条）` : `已是最新（共 ${j.total} 条弹幕）`;
+    } catch (e) {
+      statusMsg = '检查失败：' + (e.message || e);
+    }
+    if (isPanelOpen()) renderPanel();
+  }
+
+  function renderPanel() {
+    const host = ensurePanelHost();
+    const tabBody = activeTab === 'list'
+      ? renderListTab()
+      : activeTab === 'sources'
+        ? renderSourcesTab()
+        : renderSettingsTab();
 
     host.innerHTML = `
-      <div class="dm-panel" role="dialog" aria-label="剧情弹幕设置">
+      <div class="dm-panel">
         <div class="dm-panel-head">
-          <h3>💬 剧情弹幕（共 ${totalCount} 条）</h3>
-          <button type="button" class="dm-close-btn" id="dmCloseBtn">关闭</button>
-        </div>
-        <div class="dm-row">
-          <label>弹幕开关</label>
-          <div class="dm-btn-group">
-            <button type="button" class="dm-chip-btn ${settings.enabled ? 'is-active' : ''}" data-dm-enable="1">开启</button>
-            <button type="button" class="dm-chip-btn ${!settings.enabled ? 'is-active' : ''}" data-dm-enable="0">关闭</button>
+          <div class="dm-head-left">
+            <span class="dm-head-title">💬 弹幕</span>
+            <span class="dm-head-count">${totalCount}</span>
+            <label class="dm-switch" title="开启或关闭弹幕">
+              <input type="checkbox" id="dmMasterSwitch" ${settings.enabled ? 'checked' : ''}>
+              <span class="dm-switch-track"></span>
+            </label>
           </div>
+          <button type="button" class="dm-close-btn" id="dmCloseBtn" aria-label="关闭弹幕面板">✕</button>
         </div>
-        <div class="dm-row">
-          <label>显示区域</label>
-          <div class="dm-btn-group">
-            <button type="button" class="dm-chip-btn ${settings.area === 0.25 ? 'is-active' : ''}" data-dm-area="0.25">顶部 25%</button>
-            <button type="button" class="dm-chip-btn ${settings.area === 0.35 ? 'is-active' : ''}" data-dm-area="0.35">顶部 35%</button>
-            <button type="button" class="dm-chip-btn ${settings.area === 0.5 ? 'is-active' : ''}" data-dm-area="0.5">半屏 50%</button>
-          </div>
+        <div class="dm-tabs" role="tablist">
+          <button type="button" role="tab" class="dm-tab-btn ${activeTab === 'settings' ? 'is-active' : ''}" data-dm-tab="settings">⚙ 设置</button>
+          <button type="button" role="tab" class="dm-tab-btn ${activeTab === 'list' ? 'is-active' : ''}" data-dm-tab="list">📋 列表 (${totalCount})</button>
+          <button type="button" role="tab" class="dm-tab-btn ${activeTab === 'sources' ? 'is-active' : ''}" data-dm-tab="sources">🎬 换源</button>
         </div>
-        <div class="dm-row">
-          <label>字号 / 速度</label>
-          <div class="dm-btn-group">
-            <button type="button" class="dm-chip-btn ${settings.fontScale === 0.85 ? 'is-active' : ''}" data-dm-font="0.85">小</button>
-            <button type="button" class="dm-chip-btn ${settings.fontScale === 1 ? 'is-active' : ''}" data-dm-font="1">标准</button>
-            <button type="button" class="dm-chip-btn ${settings.fontScale === 1.2 ? 'is-active' : ''}" data-dm-font="1.2">大</button>
-            <button type="button" class="dm-chip-btn ${settings.speed === 0.8 ? 'is-active' : ''}" data-dm-spd="0.8">慢</button>
-            <button type="button" class="dm-chip-btn ${settings.speed === 1 ? 'is-active' : ''}" data-dm-spd="1">常速</button>
-            <button type="button" class="dm-chip-btn ${settings.speed === 1.3 ? 'is-active' : ''}" data-dm-spd="1.3">快</button>
-          </div>
-        </div>
-        <div class="dm-row">
-          <label>透明度 (${Math.round(settings.opacity * 100)}%)</label>
-          <input type="range" id="dmOpacityRange" min="0.2" max="1" step="0.05" value="${settings.opacity}">
-        </div>
-        <div class="dm-row">
-          <label>时间微调 (${(settings.offsetMs / 1000).toFixed(1)}s)</label>
-          <div class="dm-btn-group">
-            <button type="button" class="dm-chip-btn" id="dmOffsetSub">-0.5s</button>
-            <button type="button" class="dm-chip-btn" id="dmOffsetZero">归零</button>
-            <button type="button" class="dm-chip-btn" id="dmOffsetAdd">+0.5s</button>
-          </div>
-        </div>
-        <div class="dm-row">
-          <label>屏蔽词（逗号分隔）</label>
-          <input type="text" id="dmBlockInput" value="${esc(settings.blockedWords)}" placeholder="剧透, 刷屏词">
-        </div>
-        <div class="dm-sources">
-          ${srcHtml}
-          ${canRefresh ? '<div style="margin-top:6px;"><button type="button" class="dm-chip-btn" id="dmRefreshBtn">🔄 立即检查 B站新弹幕</button></div>' : ''}
-        </div>
-        <div class="dm-picker">
-          <div class="dm-picker-head">🎬 选择视频弹幕来源</div>
-          <div class="dm-search-row">
-            <input type="text" id="dmSearchInput" value="${esc(candQuery)}" placeholder="搜索 B站剧情视频（如：闪耀色彩 浅仓透 WING）">
-            <button type="button" id="dmSearchBtn">搜 B站</button>
-          </div>
-          <div class="dm-cand-list">${candHtml}</div>
-        </div>
-        <div class="dm-import-box">
-          <input type="text" id="dmBvInput" placeholder="手动粘贴 BV 号或链接（可带 ?p=2）">
-          <button type="button" id="dmImportReplaceBtn">替换</button>
-          <button type="button" class="is-secondary" id="dmImportMergeBtn">+ 合并</button>
-        </div>
-        <div class="dm-status" id="dmStatusMsg">${esc(statusMsg)}</div>
+        <div class="dm-panel-body">${tabBody}</div>
+        ${statusMsg ? `<div class="dm-status" id="dmStatusMsg">${esc(statusMsg)}</div>` : ''}
       </div>
     `;
 
     host.querySelector('#dmCloseBtn').onclick = closePanel;
-    host.querySelectorAll('[data-dm-enable]').forEach(b => b.onclick = () => {
-      settings.enabled = b.dataset.dmEnable === '1';
-      saveSettings();
-      syncStageBounds();
-      if (!settings.enabled) { clearTimers(); clearActiveNodes(); }
-      renderPanel();
-    });
-    host.querySelectorAll('[data-dm-area]').forEach(b => b.onclick = () => {
-      settings.area = Number(b.dataset.dmArea);
-      saveSettings();
-      syncStageBounds();
-      renderPanel();
-    });
-    host.querySelectorAll('[data-dm-font]').forEach(b => b.onclick = () => {
-      settings.fontScale = Number(b.dataset.dmFont);
-      saveSettings();
-      renderPanel();
-    });
-    host.querySelectorAll('[data-dm-spd]').forEach(b => b.onclick = () => {
-      settings.speed = Number(b.dataset.dmSpd);
-      saveSettings();
-      renderPanel();
-    });
-    host.querySelector('#dmOpacityRange').oninput = (e) => {
-      settings.opacity = Number(e.target.value);
-      saveSettings();
-      syncStageBounds();
+    host.querySelector('#dmMasterSwitch').onchange = (e) => {
+      toggleEnabled(e.target.checked);
     };
-    host.querySelector('#dmOffsetSub').onclick = () => { settings.offsetMs = Math.max(-5000, settings.offsetMs - 500); saveSettings(); renderPanel(); };
-    host.querySelector('#dmOffsetZero').onclick = () => { settings.offsetMs = 0; saveSettings(); renderPanel(); };
-    host.querySelector('#dmOffsetAdd').onclick = () => { settings.offsetMs = Math.min(5000, settings.offsetMs + 500); saveSettings(); renderPanel(); };
-    host.querySelector('#dmBlockInput').onchange = (e) => { settings.blockedWords = e.target.value; saveSettings(); };
+    host.querySelectorAll('[data-dm-tab]').forEach(btn => {
+      btn.onclick = () => {
+        activeTab = btn.dataset.dmTab;
+        renderPanel();
+      };
+    });
 
-    const refBtn = host.querySelector('#dmRefreshBtn');
-    if (refBtn) {
-      refBtn.onclick = async () => {
-        statusMsg = '正在检查 B站最新弹幕…';
+    if (activeTab === 'settings') {
+      host.querySelectorAll('[data-dm-type]').forEach(btn => {
+        btn.onclick = () => {
+          const k = btn.dataset.dmType;
+          settings[k] = !settings[k];
+          saveSettings();
+          renderPanel();
+        };
+      });
+      host.querySelector('#dmChkScale').onchange = (e) => { settings.scaleWithScreen = e.target.checked; saveSettings(); };
+      host.querySelector('#dmChkProtect').onchange = (e) => { settings.protectSubtitle = e.target.checked; saveSettings(); syncStageBounds(); };
+      host.querySelector('#dmChkOverlap').onchange = (e) => { settings.antiOverlap = e.target.checked; saveSettings(); };
+
+      const areaEl = host.querySelector('#dmRangeArea');
+      const areaLbl = host.querySelector('#dmValArea');
+      areaEl.oninput = () => {
+        const val = AREA_STEPS[Number(areaEl.value)] || 0.5;
+        settings.area = val;
+        areaLbl.textContent = `${Math.round(val * 100)}%`;
+        saveSettings();
+        syncStageBounds();
+      };
+
+      const opEl = host.querySelector('#dmRangeOpacity');
+      const opLbl = host.querySelector('#dmValOpacity');
+      opEl.oninput = () => {
+        const pct = Number(opEl.value);
+        settings.opacity = pct / 100;
+        opLbl.textContent = `${pct}%`;
+        saveSettings();
+        syncStageBounds();
+      };
+
+      const fontEl = host.querySelector('#dmRangeFont');
+      const fontLbl = host.querySelector('#dmValFont');
+      fontEl.oninput = () => {
+        const pct = Number(fontEl.value);
+        settings.fontScale = pct / 100;
+        fontLbl.textContent = `${pct}%`;
+        saveSettings();
+      };
+
+      const spdEl = host.querySelector('#dmRangeSpeed');
+      const spdLbl = host.querySelector('#dmValSpeed');
+      spdEl.oninput = () => {
+        const idx = Number(spdEl.value);
+        settings.speed = SPEED_STEPS[idx] || 1.0;
+        spdLbl.textContent = SPEED_LABELS[idx] || '适中';
+        saveSettings();
+      };
+
+      const maxEl = host.querySelector('#dmRangeMax');
+      const maxLbl = host.querySelector('#dmValMax');
+      maxEl.oninput = () => {
+        const n = Number(maxEl.value);
+        settings.maxOnScreen = n;
+        maxLbl.textContent = `${n}条`;
+        saveSettings();
+      };
+
+      const offEl = host.querySelector('#dmRangeOffset');
+      const offLbl = host.querySelector('#dmValOffset');
+      offEl.oninput = () => {
+        const ms = Number(offEl.value);
+        settings.offsetMs = ms;
+        offLbl.textContent = `${(ms / 1000).toFixed(1)}s`;
+        saveSettings();
+      };
+      host.querySelector('#dmOffsetZero').onclick = () => {
+        settings.offsetMs = 0;
+        offEl.value = '0';
+        offLbl.textContent = '0.0s';
+        saveSettings();
+      };
+
+      const wordInput = host.querySelector('#dmWordInput');
+      const addWord = () => {
+        const raw = wordInput.value.trim();
+        if (!raw) return;
+        const list = getBlockedList();
+        if (!list.some(x => x.toLowerCase() === raw.toLowerCase())) list.push(raw);
+        settings.blockedWords = list.join(', ');
+        saveSettings();
         renderPanel();
-        try {
-          const r = await fetch('/api/danmaku/refresh', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ key: window.ScenarioBridge?.key, force: true })
-          });
-          const j = await r.json();
-          if (!j.ok) throw Error(j.error || '检查失败');
-          ingestPayload({ ...j, canRefresh: true });
-          statusMsg = j.added > 0 ? `已更新 ${j.added} 条新弹幕（共 ${j.total} 条）` : `已是最新（共 ${j.total} 条弹幕）`;
-        } catch (e) {
-          statusMsg = '检查失败：' + (e.message || e);
-        }
+      };
+      host.querySelector('#dmAddWordBtn').onclick = addWord;
+      wordInput.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); addWord(); } };
+      host.querySelectorAll('[data-dm-delword]').forEach(b => {
+        b.onclick = () => {
+          const idx = Number(b.dataset.dmDelword);
+          const list = getBlockedList();
+          list.splice(idx, 1);
+          settings.blockedWords = list.join(', ');
+          saveSettings();
+          renderPanel();
+        };
+      });
+      host.querySelector('#dmClearWords')?.addEventListener('click', () => {
+        settings.blockedWords = '';
+        saveSettings();
         renderPanel();
+      });
+      host.querySelector('#dmResetDefaults').onclick = () => {
+        settings = { ...DEFAULTS };
+        saveSettings();
+        syncStageBounds();
+        updateTriggers();
+        renderPanel();
+      };
+    } else if (activeTab === 'list') {
+      const lSearch = host.querySelector('#dmListSearch');
+      lSearch.oninput = () => {
+        listQuery = lSearch.value;
+        listLimit = 250;
+        const pos = lSearch.selectionStart;
+        renderPanel();
+        const nextInp = panelHost?.querySelector('#dmListSearch');
+        if (nextInp) { nextInp.focus(); try { nextInp.setSelectionRange(pos, pos); } catch {} }
+      };
+      host.querySelector('#dmRefreshBtn')?.addEventListener('click', triggerRefresh);
+      host.querySelector('#dmListMore')?.addEventListener('click', () => { listLimit += 250; renderPanel(); });
+      host.querySelectorAll('[data-dm-jump]').forEach(row => {
+        row.onclick = () => {
+          const stepIdx = Number(row.dataset.dmJump);
+          if (Number.isInteger(stepIdx)) {
+            window.ScenarioBridge?.player?.jumpTo?.(stepIdx);
+            scheduleStep(stepIdx);
+          }
+        };
+      });
+    } else if (activeTab === 'sources') {
+      host.querySelector('#dmRefreshBtnSrc')?.addEventListener('click', triggerRefresh);
+      const searchInput = host.querySelector('#dmSearchInput');
+      host.querySelector('#dmSearchBtn').onclick = () => loadCandidates(searchInput.value);
+      searchInput.onkeydown = (e) => { if (e.key === 'Enter') loadCandidates(searchInput.value); };
+
+      host.querySelectorAll('[data-bv-page]').forEach(sel => {
+        sel.onchange = () => selectedPageByBv.set(sel.dataset.bvPage, Number(sel.value) || 0);
+      });
+      host.querySelectorAll('[data-dm-use]').forEach(b => {
+        b.onclick = () => {
+          const bv = b.dataset.dmUse;
+          applyVideoSource(bv, selectedPageByBv.get(bv) || 0, 'replace');
+        };
+      });
+      host.querySelectorAll('[data-dm-merge]').forEach(b => {
+        b.onclick = () => {
+          const bv = b.dataset.dmMerge;
+          applyVideoSource(bv, selectedPageByBv.get(bv) || 0, 'merge');
+        };
+      });
+      host.querySelectorAll('[data-dm-pages]').forEach(b => {
+        b.onclick = async () => {
+          const bv = b.dataset.dmPages;
+          if (expandedPages.has(bv)) {
+            expandedPages.delete(bv);
+            renderPanel();
+            return;
+          }
+          statusMsg = `正在读取 ${bv} 分 P 列表…`;
+          renderPanel();
+          try {
+            const r = await fetch('/api/danmaku/view?bvid=' + encodeURIComponent(bv), { cache: 'no-store' });
+            const j = await r.json();
+            if (!j.ok) throw Error(j.error || '读取失败');
+            expandedPages.set(bv, j.pages || []);
+            statusMsg = j.pages?.length > 1 ? `${bv} 共有 ${j.pages.length} 个分 P` : `${bv} 为单 P 视频`;
+          } catch (e) {
+            statusMsg = '读取分 P 失败：' + (e.message || e);
+          }
+          renderPanel();
+        };
+      });
+
+      const bvInput = host.querySelector('#dmBvInput');
+      host.querySelector('#dmImportReplaceBtn').onclick = () => {
+        const val = bvInput.value.trim();
+        if (val) applyVideoSource(val, 0, 'replace');
+      };
+      host.querySelector('#dmImportMergeBtn').onclick = () => {
+        const val = bvInput.value.trim();
+        if (val) applyVideoSource(val, 0, 'merge');
       };
     }
-
-    const searchInput = host.querySelector('#dmSearchInput');
-    host.querySelector('#dmSearchBtn').onclick = () => loadCandidates(searchInput.value);
-    searchInput.onkeydown = (e) => { if (e.key === 'Enter') loadCandidates(searchInput.value); };
-
-    host.querySelectorAll('[data-bv-page]').forEach(sel => {
-      sel.onchange = () => selectedPageByBv.set(sel.dataset.bvPage, Number(sel.value) || 0);
-    });
-    host.querySelectorAll('[data-dm-use]').forEach(b => {
-      b.onclick = () => {
-        const bv = b.dataset.dmUse;
-        applyVideoSource(bv, selectedPageByBv.get(bv) || 0, 'replace');
-      };
-    });
-    host.querySelectorAll('[data-dm-merge]').forEach(b => {
-      b.onclick = () => {
-        const bv = b.dataset.dmMerge;
-        applyVideoSource(bv, selectedPageByBv.get(bv) || 0, 'merge');
-      };
-    });
-    host.querySelectorAll('[data-dm-pages]').forEach(b => {
-      b.onclick = async () => {
-        const bv = b.dataset.dmPages;
-        if (expandedPages.has(bv)) {
-          expandedPages.delete(bv);
-          renderPanel();
-          return;
-        }
-        statusMsg = `正在读取 ${bv} 分 P 列表…`;
-        renderPanel();
-        try {
-          const r = await fetch('/api/danmaku/view?bvid=' + encodeURIComponent(bv), { cache: 'no-store' });
-          const j = await r.json();
-          if (!j.ok) throw Error(j.error || '读取失败');
-          expandedPages.set(bv, j.pages || []);
-          statusMsg = j.pages?.length > 1 ? `${bv} 共有 ${j.pages.length} 个分 P` : `${bv} 为单 P 视频`;
-        } catch (e) {
-          statusMsg = '读取分 P 失败：' + (e.message || e);
-        }
-        renderPanel();
-      };
-    });
-
-    const bvInput = host.querySelector('#dmBvInput');
-    host.querySelector('#dmImportReplaceBtn').onclick = () => {
-      const val = bvInput.value.trim();
-      if (val) applyVideoSource(val, 0, 'replace');
-    };
-    host.querySelector('#dmImportMergeBtn').onclick = () => {
-      const val = bvInput.value.trim();
-      if (val) applyVideoSource(val, 0, 'merge');
-    };
   }
 
   async function initDanmaku() {
@@ -650,7 +1005,9 @@
   window.addEventListener('pagehide', () => {
     clearTimers();
     clearActiveNodes();
-    toolbarBtn?.remove();
+    toolbarGroup?.remove();
+    fsBtn?.remove();
+    try { closePanel(); } catch {}
     panelHost?.remove();
   }, { once: true });
 
