@@ -53,6 +53,8 @@
   let lastDialogueStep = -1;
   let lastScheduledStep = -1;
   let stepToDialogueMap = new Map();
+  let orderedDialogueSteps = [];
+  let stepOffset = 0;
   let stageResizeObserver = null;
   let pendingTimers = [];
   let activeNodes = new Set();
@@ -255,19 +257,75 @@
     }, Math.round((durSec + 1.5) * 1000));
   }
 
+  function getStepOffsetKey() {
+    const k = window.ScenarioBridge?.key || '';
+    return k ? `shiny.danmaku.stepOffset.${k}` : '';
+  }
+
+  function loadStepOffset() {
+    const k = getStepOffsetKey();
+    if (!k) return 0;
+    try {
+      const v = Number(localStorage.getItem(k) || 0);
+      return Number.isFinite(v) ? Math.max(-20, Math.min(20, Math.round(v))) : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  function setStepOffset(nextVal) {
+    stepOffset = Math.max(-20, Math.min(20, Math.round(Number(nextVal) || 0)));
+    const k = getStepOffsetKey();
+    if (k) {
+      try {
+        if (stepOffset === 0) localStorage.removeItem(k);
+        else localStorage.setItem(k, String(stepOffset));
+      } catch {}
+    }
+    rebuildByStep();
+    const curStep = getCurrentActiveStep();
+    if (curStep >= 0) scheduleStep(curStep);
+    if (isPanelOpen()) renderPanel();
+  }
+
   function buildStepToDialogueMap() {
     const rawArr = window.ScenarioBridge?.raw;
     const trArr = window.ScenarioBridge?.tracks;
     const arr = (Array.isArray(rawArr) && rawArr.length) ? rawArr : (Array.isArray(trArr) ? trArr : []);
     const map = new Map();
+    const ordered = [];
     let dlg = 0;
     for (let i = 0; i < arr.length; i++) {
       if (arr[i] && arr[i].text) {
         dlg++;
         map.set(i, dlg);
+        ordered.push(i);
       }
     }
     stepToDialogueMap = map;
+    orderedDialogueSteps = ordered;
+  }
+
+  function applyStepOffsetToStep(rawStep) {
+    const st = Number(rawStep);
+    if (!Number.isInteger(st) || !stepOffset || !orderedDialogueSteps.length) return st;
+    let pos = orderedDialogueSteps.findIndex(x => x >= st);
+    if (pos < 0) pos = orderedDialogueSteps.length - 1;
+    const shifted = Math.max(0, Math.min(orderedDialogueSteps.length - 1, pos + stepOffset));
+    return orderedDialogueSteps[shifted];
+  }
+
+  function rebuildByStep() {
+    if (!orderedDialogueSteps.length) buildStepToDialogueMap();
+    const map = new Map();
+    for (const it of allItems) {
+      const rawSt = Number(it.step);
+      if (!Number.isInteger(rawSt)) continue;
+      const st = applyStepOffsetToStep(rawSt);
+      if (!map.has(st)) map.set(st, []);
+      map.get(st).push(it);
+    }
+    byStep = map;
   }
 
   function getCurrentActiveStep() {
@@ -339,18 +397,13 @@
 
   function ingestPayload(data) {
     if (!data) return;
+    stepOffset = loadStepOffset();
     sources = Array.isArray(data.sources) ? data.sources : [];
     canRefresh = Boolean(data.canRefresh || sources.length);
     const items = Array.isArray(data.items) ? data.items : [];
     allItems = items.slice().sort((a, b) => (Number(a.step) - Number(b.step)) || ((a.delayMs || 0) - (b.delayMs || 0)));
     totalCount = items.length;
-    byStep = new Map();
-    for (const it of items) {
-      const st = Number(it.step);
-      if (!Number.isInteger(st)) continue;
-      if (!byStep.has(st)) byStep.set(st, []);
-      byStep.get(st).push(it);
-    }
+    rebuildByStep();
     updateTriggers();
     if (isPanelOpen()) renderPanel();
   }
@@ -590,6 +643,45 @@
     return best;
   }
 
+  function getScriptBranchCount() {
+    const arr = window.ScenarioBridge?.raw || window.ScenarioBridge?.tracks || [];
+    let run = 0, max = 0;
+    for (const t of arr) {
+      run = t?.select ? run + 1 : 0;
+      if (run > max) max = run;
+    }
+    return max;
+  }
+
+  function getBranchOrderPresets(n) {
+    if (n === 2) return ['1-2', '2-1'];
+    if (n === 3) return ['1-2-3', '2-1-3', '1-3-2', '2-3-1', '3-1-2', '3-2-1'];
+    return [];
+  }
+
+  async function applyBranchOrder(orderStr) {
+    const curKey = window.ScenarioBridge?.key || '';
+    if (!curKey || !orderStr) return;
+    statusMsg = `正在按分支顺序 ${orderStr.replace(/-/g, '→')} 重新对齐弹幕…`;
+    if (isPanelOpen()) renderPanel();
+    try {
+      const r = await fetch('/api/danmaku/select', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: curKey, bvid: '__current__', mode: 'replace', branchMode: 'auto', branchOrder: orderStr, save: true })
+      });
+      const j = await r.json();
+      if (!j.ok) throw Error(j.error || '重新对齐失败');
+      ingestPayload({ ...j, canRefresh: true });
+      const curStep = getCurrentActiveStep();
+      if (curStep >= 0 && byStep.has(curStep)) scheduleStep(curStep);
+      statusMsg = `已按 ${orderStr.replace(/-/g, '→')} 重新对齐（共 ${j.total} 条弹幕）`;
+    } catch (e) {
+      statusMsg = '重新对齐失败：' + (e.message || e);
+    }
+    if (isPanelOpen()) renderPanel();
+  }
+
   function renderSettingsTab() {
     const areaIdx = closestIdx(AREA_STEPS, Number(settings.area) || 0.5);
     const spdIdx = closestIdx(SPEED_STEPS, Number(settings.speed) || 1.0);
@@ -653,6 +745,40 @@
         </div>
       </div>
 
+      ${(() => {
+        const branchCount = getScriptBranchCount();
+        const presets = getBranchOrderPresets(branchCount);
+        const activeSrc = sources[0] || {};
+        const curOrder = activeSrc.branchOrder || (branchCount === 2 ? '1-2' : '1-2-3');
+        const stepBadge = stepOffset === 0 ? '0句' : `${stepOffset > 0 ? '+' : ''}${stepOffset}句`;
+        const branchRow = (presets.length && sources.length)
+          ? `
+            <div class="dm-align-row">
+              <span class="dm-align-lbl">分支顺序${activeSrc.branchOrderAuto ? '<em class="dm-auto-tag">自动</em>' : ''}</span>
+              <div class="dm-pill-group">
+                ${presets.map(p => `<button type="button" class="dm-align-pill ${curOrder === p ? 'is-active' : ''}" data-dm-order="${p}">${p.replace(/-/g, '→')}</button>`).join('')}
+              </div>
+            </div>
+          `
+          : '';
+        return `
+          <div class="dm-align-box">
+            <div class="dm-align-row">
+              <span class="dm-align-lbl">弹幕偏移</span>
+              <div class="dm-pill-group">
+                <button type="button" class="dm-align-pill" data-dm-step-shift="-3">-3句</button>
+                <button type="button" class="dm-align-pill" data-dm-step-shift="-1">-1句</button>
+                <button type="button" class="dm-align-pill ${stepOffset === 0 ? 'is-active' : 'is-changed'}" data-dm-step-reset="1" title="点击归零">${stepBadge}</button>
+                <button type="button" class="dm-align-pill" data-dm-step-shift="1">+1句</button>
+                <button type="button" class="dm-align-pill" data-dm-step-shift="3">+3句</button>
+              </div>
+            </div>
+            <div class="dm-align-hint">感觉弹幕太晚点「-」提前，太早点「+」延后（即点即生效）</div>
+            ${branchRow}
+          </div>
+        `;
+      })()}
+
       <div class="dm-words-box">
         <div class="dm-words-head">
           <span>屏蔽词管理</span>
@@ -683,7 +809,7 @@
     const curActive = getCurrentActiveStep();
     const rowsHtml = shown.length
       ? shown.map(it => {
-          const st = Number(it.step);
+          const st = applyStepOffsetToStep(Number(it.step));
           const dlgNum = stepToDialogueMap.get(st);
           const stepLabel = dlgNum ? `第${dlgNum}句` : `#${st + 1}`;
           const isCur = st === curActive;
@@ -928,6 +1054,13 @@
         offLbl.textContent = '0.0s';
         saveSettings();
       };
+      host.querySelectorAll('[data-dm-step-shift]').forEach(btn => {
+        btn.onclick = () => setStepOffset(stepOffset + Number(btn.dataset.dmStepShift || 0));
+      });
+      host.querySelector('[data-dm-step-reset]')?.addEventListener('click', () => setStepOffset(0));
+      host.querySelectorAll('[data-dm-order]').forEach(btn => {
+        btn.onclick = () => applyBranchOrder(btn.dataset.dmOrder);
+      });
 
       const wordInput = host.querySelector('#dmWordInput');
       const addWord = () => {

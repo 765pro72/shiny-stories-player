@@ -127,21 +127,66 @@ ipcMain.handle('tts-pack-load-folder',async e=>{if(!s.packTts)return{ok:false,er
 ipcMain.handle('tts-pack-pick-runtime',async e=>{if(!s.packTts)return{ok:false,error:'服务未就绪'};const owner=(companionWin&&!companionWin.isDestroyed()&&e.sender===companionWin.webContents)?companionWin:w;const pick=await dialog.showOpenDialog(owner,{title:'选择 GPT-SoVITS 根目录（需含 api_v2.py）',properties:['openDirectory']});if(pick.canceled||!pick.filePaths?.[0])return{ok:false,canceled:true};try{return await s.packTts.setConfig({runtimeDir:pick.filePaths[0]});}catch(err){return{ok:false,error:err.message};}});
 ipcMain.handle('tts-pack-launch-runtime',async()=>s.packTts?await s.packTts.launchRuntime():{ok:false,error:'服务未就绪'});
 ipcMain.handle('tts-pack-uninstall',async(e,opts)=>s.packTts?await s.packTts.uninstallPack(opts||{}):{ok:false,error:'服务未就绪'});
-ipcMain.handle('set-fullscreen',async(e,flag)=>{
-  if(!w||w.isDestroyed())return false;
-  const target=!!flag;
-  try{w.setFullScreenable(true);}catch{}
-  if(w.isFullScreen()===target)return target;
-  try{if(target&&w.isMinimized())w.restore();}catch{}
+let fsRestoreState=null;
+function restoreWindowFromFullscreen(){
+ if(!w||w.isDestroyed()||!fsRestoreState)return;
+ const st=fsRestoreState;fsRestoreState=null;
+ setTimeout(()=>{
+  if(!w||w.isDestroyed()||w.isFullScreen())return;
+  try{
+   if(!st.wasMaximized){
+    if(w.isMaximized())w.unmaximize();
+    if(st.bounds)w.setBounds(st.bounds);
+   }
+   w.webContents.invalidate();
+  }catch{}
+ },50);
+}
+async function applyWindowFullScreen(flag){
+ if(!w||w.isDestroyed())return false;
+ const target=!!flag;
+ try{w.setFullScreenable(true);}catch{}
+ if(target){
+  if(w.isFullScreen())return true;
+  try{if(w.isMinimized())w.restore();}catch{}
+  const wasMax=w.isMaximized();
+  fsRestoreState={wasMaximized:wasMax,bounds:wasMax?null:w.getBounds()};
+  if(process.platform==='win32'&&!wasMax){
+   try{w.maximize();}catch{}
+   await new Promise(r=>setTimeout(r,45));
+   if(!w||w.isDestroyed())return false;
+  }
   return await new Promise(resolve=>{
-    const ev=target?'enter-full-screen':'leave-full-screen';
-    let done=false;
-    const finish=()=>{if(done)return;done=true;clearTimeout(t);w.removeListener(ev,finish);resolve(!w.isDestroyed()&&w.isFullScreen());};
-    const t=setTimeout(finish,1000);
-    w.once(ev,finish);
-    w.setFullScreen(target);
+   let done=false;
+   const finish=()=>{
+    if(done)return;done=true;clearTimeout(t);w.removeListener('enter-full-screen',finish);
+    setTimeout(()=>{
+     if(!w||w.isDestroyed()||!w.isFullScreen())return;
+     try{const disp=screen.getDisplayMatching(w.getBounds());w.setBounds(disp.bounds);}catch{}
+     try{w.webContents.invalidate();}catch{}
+    },80);
+    resolve(!w.isDestroyed()&&w.isFullScreen());
+   };
+   const t=setTimeout(finish,1000);
+   w.once('enter-full-screen',finish);
+   w.setFullScreen(true);
   });
-});
+ }else{
+  if(!w.isFullScreen()){restoreWindowFromFullscreen();return false;}
+  return await new Promise(resolve=>{
+   let done=false;
+   const finish=()=>{
+    if(done)return;done=true;clearTimeout(t);w.removeListener('leave-full-screen',finish);
+    restoreWindowFromFullscreen();
+    resolve(!w.isDestroyed()&&w.isFullScreen());
+   };
+   const t=setTimeout(finish,1000);
+   w.once('leave-full-screen',finish);
+   w.setFullScreen(false);
+  });
+ }
+}
+ipcMain.handle('set-fullscreen',(e,flag)=>applyWindowFullScreen(flag));
 ipcMain.handle('is-fullscreen',()=>w&&!w.isDestroyed()?w.isFullScreen():false);
 ipcMain.handle('set-zoom-factor',(e,factor)=>{if(w&&!w.isDestroyed()){w.webContents.setZoomFactor(factor);return w.webContents.getZoomFactor();}return 1;});
 ipcMain.handle('get-zoom-factor',()=>w&&!w.isDestroyed()?w.webContents.getZoomFactor():1);
@@ -177,5 +222,5 @@ ipcMain.handle('companion-set-hotkey',(e,enabled)=>{const flag=!!enabled;try{glo
 ipcMain.handle('companion-set-position',(e,pos)=>{if(companionWin&&!companionWin.isDestroyed()&&pos){const nx=Math.round(Number(pos.x));const ny=Math.round(Number(pos.y));if(Number.isFinite(nx)&&Number.isFinite(ny)){companionWin.setBounds({x:nx,y:ny,width:companionSize.width,height:companionSize.height});return true;}}return false;});
 ipcMain.handle('companion-set-bounds',(e,b)=>{if(companionWin&&!companionWin.isDestroyed()&&b){const cur=companionWin.getBounds();const wa=screen.getDisplayMatching(cur).workArea;const curW=companionSize.width,curH=companionSize.height;const nw=Math.max(220,Math.min(720,Math.round(Number(b.width)||curW)));const nh=Math.max(210,Math.min(820,Math.round(Number(b.height)||curH)));const nearRight=(cur.x+curW/2)>(wa.x+wa.width/2);const rawX=nearRight?(cur.x+curW-nw):cur.x;const rawY=cur.y+(curH-nh);const nx=Math.max(wa.x+6,Math.min(rawX,wa.x+wa.width-nw-6));const ny=Math.max(wa.y+6,Math.min(rawY,wa.y+wa.height-nh-6));companionSize={width:nw,height:nh};companionWin.setResizable(true);companionWin.setMinimumSize(nw,nh);companionWin.setMaximumSize(nw,nh);companionWin.setBounds({x:Math.round(nx),y:Math.round(ny),width:nw,height:nh});companionWin.setResizable(false);return true;}return false;});
 ipcMain.handle('companion-notify-outfit',(e,payload)=>{if(companionWin&&!companionWin.isDestroyed()){companionWin.webContents.send('companion-outfit',payload);return true;}return false;});
-w=new BrowserWindow(require('./desktop-window.cjs').windowOptions(__dirname));shinsekaiSvc=s.shinsekai;w.on('closed',()=>{shutdownApp();});w.on('enter-full-screen',()=>{try{w.webContents.send('fullscreen-changed',true);}catch{}});w.on('leave-full-screen',()=>{try{w.webContents.send('fullscreen-changed',false);}catch{}});w.webContents.on('before-input-event',(event,input)=>{const isF11=input.key==='F11'&&!input.control&&!input.alt&&!input.meta;const isAltEnter=input.key==='Enter'&&input.alt&&!input.control&&!input.meta&&!input.shift;if(input.type==='keyDown'&&(isF11||isAltEnter)&&!input.isAutoRepeat){event.preventDefault();if(w&&!w.isDestroyed())w.setFullScreen(!w.isFullScreen());}});require('./desktop-window.cjs').watchWindowChrome(w);require('./desktop-window.cjs').watchUnsaved(w,dialog);w.setMenuBarVisibility(false);w.webContents.setWindowOpenHandler(()=>({action:'deny'}));w.webContents.on('will-navigate',(e,url)=>{if(new URL(url).origin!==s.url)e.preventDefault();});require('./assistant-desktop.cjs').bind({app,win:w,ipcMain,dialog,assistant,userData:dir,runtimeRoot:path.dirname(app.getPath('exe')),isBusy:()=>busy||updates?.state.status==='running'});await w.loadURL(s.url+'/'+(repairReceipt?.config.page||'shell.html'));if(repairReceipt)try{await require('./assistant-desktop.cjs').restore({receipt:repairReceipt,win:w,assistant})}catch(e){await dialog.showMessageBox(w,{type:'error',title:'修复启动确认',message:e.message,detail:'原程序备份和恢复草稿保留在本次任务文件夹。'})}});app.on('will-quit',()=>{try{globalShortcut.unregisterAll();}catch{}});app.on('window-all-closed',()=>{shutdownApp();});
+w=new BrowserWindow(require('./desktop-window.cjs').windowOptions(__dirname));shinsekaiSvc=s.shinsekai;w.on('closed',()=>{shutdownApp();});w.on('enter-full-screen',()=>{try{w.webContents.send('fullscreen-changed',true);}catch{}});w.on('leave-full-screen',()=>{restoreWindowFromFullscreen();try{w.webContents.send('fullscreen-changed',false);}catch{}});w.on('enter-html-full-screen',()=>{try{w.webContents.send('fullscreen-changed',true);}catch{}});w.on('leave-html-full-screen',()=>{try{w.webContents.send('fullscreen-changed',false);}catch{}});w.webContents.on('before-input-event',(event,input)=>{const isF11=input.key==='F11'&&!input.control&&!input.alt&&!input.meta;const isAltEnter=input.key==='Enter'&&input.alt&&!input.control&&!input.meta&&!input.shift;if(input.type==='keyDown'&&(isF11||isAltEnter)&&!input.isAutoRepeat){event.preventDefault();if(w&&!w.isDestroyed())applyWindowFullScreen(!w.isFullScreen());}});require('./desktop-window.cjs').watchWindowChrome(w);require('./desktop-window.cjs').watchUnsaved(w,dialog);w.setMenuBarVisibility(false);w.webContents.setWindowOpenHandler(()=>({action:'deny'}));w.webContents.on('will-navigate',(e,url)=>{if(new URL(url).origin!==s.url)e.preventDefault();});require('./assistant-desktop.cjs').bind({app,win:w,ipcMain,dialog,assistant,userData:dir,runtimeRoot:path.dirname(app.getPath('exe')),isBusy:()=>busy||updates?.state.status==='running'});await w.loadURL(s.url+'/'+(repairReceipt?.config.page||'shell.html'));if(repairReceipt)try{await require('./assistant-desktop.cjs').restore({receipt:repairReceipt,win:w,assistant})}catch(e){await dialog.showMessageBox(w,{type:'error',title:'修复启动确认',message:e.message,detail:'原程序备份和恢复草稿保留在本次任务文件夹。'})}});app.on('will-quit',()=>{try{globalShortcut.unregisterAll();}catch{}});app.on('window-all-closed',()=>{shutdownApp();});
 }

@@ -6,47 +6,32 @@ function notice(t){$('#notice').textContent=t;$('#info').showModal()}
 $('#close').onclick=()=>$('#info').close();
 if($('#hide'))$('#hide').onclick=()=>$('.screen').classList.toggle('clean');
 if($('#fullscreen'))$('#fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch(e){notice(e.message)}};
-const btnCleanScreen=$('#btnCleanScreen'),cleanExitPill=$('#cleanExitPill');
-let cleanPillTimer=0;
-function setCleanFullscreen(active){
+const btnCleanScreen=$('#btnCleanScreen');
+function setCleanFullscreen(active,fromShell=false){
  const isClean=!!active;
  const inShell=window.parent!==window&&!!window.parent?.__shinyShell;
  document.body.classList.toggle('is-clean-fullscreen',isClean);
  $('.screen')?.classList.toggle('is-clean-fullscreen',isClean);
- if(cleanExitPill){
-  cleanExitPill.hidden=!isClean;
-  cleanExitPill.classList.remove('faded');
- }
  if(isClean){
   if(window.homeStage?.stop)window.homeStage.stop(true);
   if(!inShell){try{if(!document.fullscreenElement&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});}catch{}}
-  try{window.parent?.postMessage?.({type:'shiny-clean-fullscreen',active:true},location.origin);}catch{}
-  clearTimeout(cleanPillTimer);
-  cleanPillTimer=setTimeout(()=>{if(cleanExitPill)cleanExitPill.classList.add('faded');},3200);
+  if(!fromShell){try{window.parent?.postMessage?.({type:'shiny-clean-fullscreen',active:true},location.origin);}catch{}}
  }else{
   if(!inShell){try{if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{});}catch{}}
-  try{window.parent?.postMessage?.({type:'shiny-clean-fullscreen',active:false},location.origin);}catch{}
+  if(!fromShell){try{window.parent?.postMessage?.({type:'shiny-clean-fullscreen',active:false},location.origin);}catch{}}
  }
 }
 window.addEventListener('message',e=>{
- if(e.origin===location.origin&&e.data?.type==='shiny-clean-fullscreen-exit'&&document.body.classList.contains('is-clean-fullscreen'))setCleanFullscreen(false);
+ if(e.origin===location.origin&&e.data?.type==='shiny-clean-fullscreen-exit'&&document.body.classList.contains('is-clean-fullscreen'))setCleanFullscreen(false,true);
 });
 if(btnCleanScreen)btnCleanScreen.onclick=()=>setCleanFullscreen(true);
 const ambientFrameBtn=$('#ambientFrameBtn');if(ambientFrameBtn)ambientFrameBtn.onclick=()=>{try{(window.parent?.PrismHub?.openAmbientFrame||window.PrismHub?.openAmbientFrame)?.()}catch{}};
-if(cleanExitPill)cleanExitPill.onclick=()=>setCleanFullscreen(false);
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&document.body.classList.contains('is-clean-fullscreen'))setCleanFullscreen(false);
 });
 document.addEventListener('fullscreenchange',()=>{
  if(window.parent!==window&&window.parent?.__shinyShell)return;
  if(!document.fullscreenElement&&document.body.classList.contains('is-clean-fullscreen'))setCleanFullscreen(false);
-});
-document.addEventListener('mousemove',()=>{
- if(document.body.classList.contains('is-clean-fullscreen')&&cleanExitPill){
-  cleanExitPill.classList.remove('faded');
-  clearTimeout(cleanPillTimer);
-  cleanPillTimer=setTimeout(()=>{cleanExitPill.classList.add('faded');},2800);
- }
 });
 $('#continue').onclick=e=>{e.preventDefault();let keys=[];try{keys=JSON.parse(localStorage.getItem('recent')||'[]')}catch{}location.href='guide.html?'+(keys[0]?'story='+encodeURIComponent(keys[0]):'mode=recent')+'#archive'};
 async function counts(){try{const s=await(await fetch('/data/summary.json')).json();$('#count').textContent=s.catalog.toLocaleString();$('#translated').textContent=s.translationFiles.toLocaleString()}catch{$('#count').textContent='读取失败'}}

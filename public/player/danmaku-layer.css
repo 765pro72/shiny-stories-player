@@ -706,6 +706,78 @@ dialog.dm-panel-dialog:not([open]) {
   flex: none;
 }
 
+.dm-align-box {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px;
+  padding: 8px 9px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dm-align-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dm-align-lbl {
+  font-size: 11.5px;
+  color: #cbd5e1;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.dm-auto-tag {
+  font-style: normal;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  font-weight: 600;
+}
+.dm-pill-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.dm-align-pill {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e5e7eb;
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dm-align-pill:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #fff;
+}
+.dm-align-pill.is-active {
+  border-color: #00aeec;
+  background: rgba(0, 174, 236, 0.22);
+  color: #38bdf8;
+}
+.dm-align-pill.is-changed {
+  border-color: rgba(251, 191, 36, 0.65);
+  background: rgba(251, 191, 36, 0.16);
+  color: #fde68a;
+}
+.dm-align-hint {
+  font-size: 10.5px;
+  color: #9ca3af;
+  line-height: 1.3;
+}
+
 @media (max-width: 640px) {
   dialog.dm-panel-dialog {
     width: min(360px, 96vw);

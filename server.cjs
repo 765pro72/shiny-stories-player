@@ -145,17 +145,18 @@ if(p==='/api/danmaku'){
   const canRefresh=process.env.SHINY_OFFLINE!=='1';
   const fetchSc=async k=>{const r=await fetchAsset('json/'+k,{dataRoot:dataRoot()});return JSON.parse(Buffer.from(r.bytes).toString('utf8'));};
   let resolving=false;
+  const dmDataRoots=[dataRoot(),path.join(base,'data')];
   if(canRefresh&&biliDanmaku.isCorruptUnsplitPayload(existing)){
     try{
-      const healed=await biliDanmaku.refreshStoryDanmaku({key,catalog:getCatalogForDm(dataRoot()),cacheRoots:cacheList,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,force:true,fetchScript:fetchSc});
+      const healed=await biliDanmaku.refreshStoryDanmaku({key,catalog:getCatalogForDm(dataRoot()),cacheRoots:cacheList,dataRoots:dmDataRoots,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,force:true,fetchScript:fetchSc});
       if(healed?.payload)existing=healed.payload;
     }catch{}
   }else if(u.searchParams.get('refresh')==='1'&&canRefresh){
     if(hasKnownSources){
-      biliDanmaku.refreshStoryDanmaku({key,catalog:getCatalogForDm(dataRoot()),cacheRoots:cacheList,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,fetchScript:fetchSc}).catch(()=>{});
+      biliDanmaku.refreshStoryDanmaku({key,catalog:getCatalogForDm(dataRoot()),cacheRoots:cacheList,dataRoots:dmDataRoots,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,fetchScript:fetchSc}).catch(()=>{});
     }else if(!resolvingDanmaku.has(key)){
       resolving=true;
-      const job=biliDanmaku.resolveAndAlignStoryDanmaku({key,catalog:getCatalogForDm(dataRoot()),guideLinks:getGuideLinksForDm(userDmDir,dataRoot()),cacheRoots:cacheList,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,fetchScript:fetchSc}).catch(()=>{}).finally(()=>resolvingDanmaku.delete(key));
+      const job=biliDanmaku.resolveAndAlignStoryDanmaku({key,catalog:getCatalogForDm(dataRoot()),guideLinks:getGuideLinksForDm(userDmDir,dataRoot()),cacheRoots:cacheList,dataRoots:dmDataRoots,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,fetchScript:fetchSc}).catch(()=>{}).finally(()=>resolvingDanmaku.delete(key));
       resolvingDanmaku.set(key,job);
     }else{
       resolving=true;
@@ -211,8 +212,9 @@ if(p==='/api/danmaku/refresh'&&req.method==='POST'){
     const dmRoots=[path.join(dataRoot(),'danmaku'),path.join(base,'data','danmaku')];
     const srcMapFiles=[path.join(userDmDir,'source-map.json'),path.join(dataRoot(),'danmaku-source-map.json'),path.join(base,'data','danmaku-source-map.json')];
     const cacheList=[cacheRoot,path.join(base,'cache'),options.legacyCacheRoot].filter(Boolean);
+    const dmDataRoots=[dataRoot(),path.join(base,'data')];
     if(body.all){
-      const result=await biliDanmaku.refreshBatchDanmaku({userDanmakuDir:userDmDir,catalog:getCatalogForDm(dataRoot()),danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,cacheRoots:cacheList,maxChecks:Number(body.maxChecks)||20});
+      const result=await biliDanmaku.refreshBatchDanmaku({userDanmakuDir:userDmDir,catalog:getCatalogForDm(dataRoot()),danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,cacheRoots:cacheList,dataRoots:dmDataRoots,maxChecks:Number(body.maxChecks)||20});
       res.setHeader('Content-Type','application/json; charset=utf-8');
       return res.end(JSON.stringify({ok:true,...result}));
     }
@@ -222,8 +224,8 @@ if(p==='/api/danmaku/refresh'&&req.method==='POST'){
     const hasSrc=Boolean((existingDm?.sources?.length)||(srcMap[key]?.length));
     const fetchSc=async k=>{const resAsset=await fetchAsset('json/'+k,{dataRoot:dataRoot()});return JSON.parse(Buffer.from(resAsset.bytes).toString('utf8'));};
     const r=hasSrc
-      ? await biliDanmaku.refreshStoryDanmaku({key,catalog:getCatalogForDm(dataRoot()),cacheRoots:cacheList,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,force:body.force!==false,fetchScript:fetchSc})
-      : await biliDanmaku.resolveAndAlignStoryDanmaku({key,catalog:getCatalogForDm(dataRoot()),guideLinks:getGuideLinksForDm(userDmDir,dataRoot()),cacheRoots:cacheList,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,force:true,fetchScript:fetchSc});
+      ? await biliDanmaku.refreshStoryDanmaku({key,catalog:getCatalogForDm(dataRoot()),cacheRoots:cacheList,dataRoots:dmDataRoots,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,force:body.force!==false,fetchScript:fetchSc})
+      : await biliDanmaku.resolveAndAlignStoryDanmaku({key,catalog:getCatalogForDm(dataRoot()),guideLinks:getGuideLinksForDm(userDmDir,dataRoot()),cacheRoots:cacheList,dataRoots:dmDataRoots,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,force:true,fetchScript:fetchSc});
     res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Cache-Control','no-store');
     return res.end(JSON.stringify({ok:true,updated:Boolean(r.updated||r.resolved),added:r.added||0,total:r.total||0,sources:r.payload?.sources||[],items:r.payload?.items||[],updatedAt:r.payload?.updatedAt||null}));
   }catch(e){res.writeHead(400,{'Content-Type':'application/json'});return res.end(JSON.stringify({ok:false,error:e.message||'刷新失败'}));}
@@ -255,11 +257,24 @@ if(p==='/api/danmaku/select'&&req.method==='POST'){
   try{
     const chunks=[];for await(const ch of req)chunks.push(ch);
     const body=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
+    const key=String(body.key||'').trim();
     const userDmDir=path.join(path.dirname(cacheRoot),'danmaku');
     const dmRoots=[path.join(dataRoot(),'danmaku'),path.join(base,'data','danmaku')];
+    const dmDataRoots=[dataRoot(),path.join(base,'data')];
     const cacheList=[cacheRoot,path.join(base,'cache'),options.legacyCacheRoot].filter(Boolean);
+    let targetBvid=String(body.bvid||'').trim();
+    let targetPage=Number(body.page)||0;
+    if(!targetBvid||targetBvid==='__current__'){
+      const existingDm=biliDanmaku.readStoryDanmaku(key,[userDmDir,...dmRoots]);
+      const srcMapFiles=[path.join(userDmDir,'source-map.json'),path.join(dataRoot(),'danmaku-source-map.json'),path.join(base,'data','danmaku-source-map.json')];
+      const srcMap=biliDanmaku.readSourceMap(srcMapFiles);
+      const curSrc=existingDm?.sources?.[0]||srcMap[key]?.[0];
+      if(!curSrc?.bvid)throw Error('当前剧情暂无弹幕视频源，请先在「换源」中选择视频');
+      targetBvid=curSrc.bvid;
+      if(!targetPage)targetPage=Number(curSrc.page)||0;
+    }
     const fetchSc=async k=>{const resAsset=await fetchAsset('json/'+k,{dataRoot:dataRoot()});return JSON.parse(Buffer.from(resAsset.bytes).toString('utf8'));};
-    const r=await biliDanmaku.selectStoryDanmakuSource({key:String(body.key||'').trim(),bvid:body.bvid,page:Number(body.page)||0,mode:body.mode==='merge'?'merge':'replace',branchMode:String(body.branchMode||'auto'),save:body.save!==false,catalog:getCatalogForDm(dataRoot()),cacheRoots:cacheList,danmakuRoots:dmRoots,userDanmakuDir:userDmDir,fetchScript:fetchSc});
+    const r=await biliDanmaku.selectStoryDanmakuSource({key,bvid:targetBvid,page:targetPage,mode:body.mode==='merge'?'merge':'replace',branchMode:String(body.branchMode||'auto'),branchOrder:body.branchOrder||null,save:body.save!==false,catalog:getCatalogForDm(dataRoot()),cacheRoots:cacheList,dataRoots:dmDataRoots,danmakuRoots:dmRoots,userDanmakuDir:userDmDir,fetchScript:fetchSc});
     res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Cache-Control','no-store');
     return res.end(JSON.stringify(r));
   }catch(e){res.writeHead(400,{'Content-Type':'application/json'});return res.end(JSON.stringify({ok:false,error:e.message||'切换视频弹幕失败'}));}

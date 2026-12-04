@@ -74,13 +74,13 @@ function computeRowDuration(row, cacheRoots = []) {
   return dur;
 }
 
-function buildTimelineForIndices(script, indices, cacheRoots = []) {
+function buildTimelineForIndices(script, indices, cacheRoots = [], gapSec = 3.0) {
   let t = 3.0;
   const tracks = [];
   if (!Array.isArray(script) || !Array.isArray(indices)) return { totalSec: t, tracks };
   for (const idx of indices) {
     if (idx === null) {
-      t += 3.0;
+      t += gapSec;
       continue;
     }
     const row = script[idx];
@@ -221,8 +221,7 @@ function buildBranchTimelines(script, cacheRoots = []) {
     };
   }
   const { preIndices, branches, postIndices } = branchInfo;
-  const allIndices = [...preIndices, ...branches.flatMap(b => b.indices), ...postIndices];
-  const all = buildTimelineForIndices(script, allIndices, cacheRoots);
+  const all = buildOrderedAllTimeline(script, branchInfo, Array.from({ length: branches.length }, (_, i) => i), cacheRoots);
   const single = branches.map(b => buildTimelineForIndices(script, [...preIndices, ...b.indices, ...postIndices], cacheRoots));
   const replayIndices = [];
   for (let i = 0; i < branches.length; i++) {
@@ -231,6 +230,159 @@ function buildBranchTimelines(script, cacheRoots = []) {
   }
   const replay = buildTimelineForIndices(script, replayIndices, cacheRoots);
   return { branchInfo, all, single, replay };
+}
+
+function loadLocalTranslationMap(key, dataRoots = []) {
+  if (!key || !/^\w+\/[\w-]+\.json$/.test(key) || key.includes('..')) return null;
+  const roots = [...new Set([...(dataRoots || []).filter(Boolean), path.join(__dirname, 'data')])];
+  for (const root of roots) {
+    const fp = path.join(root, 'translations', key);
+    if (!fs.existsSync(fp)) continue;
+    try {
+      const tr = JSON.parse(fs.readFileSync(fp, 'utf8'));
+      const byId = new Map();
+      const byText = new Map();
+      for (const r of tr.rows || []) {
+        if (r.id && r.id !== '0000000000000' && r.trans) byId.set(String(r.id), r.trans);
+        if (r.text && r.trans) byText.set(String(r.text).replace(/\r\n/g, '\n').trim(), r.trans);
+      }
+      return { byId, byText };
+    } catch {}
+  }
+  return null;
+}
+
+function extractBigrams(str) {
+  const clean = String(str || '').replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase();
+  const s = new Set();
+  for (let i = 0; i < clean.length - 1; i++) s.add(clean.slice(i, i + 2));
+  return s;
+}
+
+function parseBranchOrder(input, branchCount) {
+  const n = Number(branchCount) || 0;
+  if (n < 2 || !input) return null;
+  let arr = null;
+  if (Array.isArray(input)) {
+    arr = input.map(Number);
+    if (arr.length === n && arr.every(x => Number.isInteger(x) && x >= 1 && x <= n) && !arr.includes(0)) {
+      arr = arr.map(x => x - 1);
+    }
+  } else {
+    const parts = String(input).trim().split(/[^0-9]+/).filter(Boolean).map(Number);
+    if (parts.length === n && parts.every(x => Number.isInteger(x) && x >= 1 && x <= n)) {
+      arr = parts.map(x => x - 1);
+    }
+  }
+  if (!arr || arr.length !== n) return null;
+  const uniq = new Set(arr);
+  if (uniq.size !== n || arr.some(x => !Number.isInteger(x) || x < 0 || x >= n)) return null;
+  return arr;
+}
+
+function getPermutations(n) {
+  const res = [];
+  const arr = Array.from({ length: n }, (_, i) => i);
+  const permute = (k) => {
+    if (k === n) { res.push(arr.slice()); return; }
+    for (let i = k; i < n; i++) {
+      [arr[k], arr[i]] = [arr[i], arr[k]];
+      permute(k + 1);
+      [arr[k], arr[i]] = [arr[i], arr[k]];
+    }
+  };
+  permute(0);
+  return res;
+}
+
+function buildOrderedAllTimeline(script, branchInfo, order, cacheRoots = []) {
+  const { preIndices, branches, postIndices } = branchInfo;
+  const n = branches.length;
+  const validOrder = parseBranchOrder(order, n) || Array.from({ length: n }, (_, i) => i);
+  const orderedIndices = [...preIndices];
+  for (let pos = 0; pos < validOrder.length; pos++) {
+    if (pos > 0) orderedIndices.push(null);
+    orderedIndices.push(...branches[validOrder[pos]].indices);
+  }
+  orderedIndices.push(...postIndices);
+  return buildTimelineForIndices(script, orderedIndices, cacheRoots, 2.0);
+}
+
+function detectBestBranchOrder({ script, branchInfo, rawDanmaku = [], winStart = 0, scale = 1, cacheRoots = [], transMap = null }) {
+  const n = branchInfo?.branches?.length || 0;
+  const defaultOrder = Array.from({ length: n }, (_, i) => i);
+  if (!branchInfo?.hasBranches || n < 2 || n > 4 || !rawDanmaku.length) {
+    return { order: defaultOrder, autoDetected: false, score: 0, defaultScore: 0 };
+  }
+
+  const getTrans = (row) => {
+    if (!transMap || !row) return '';
+    return (row.id && transMap.byId.get(String(row.id)))
+      || (row.text && transMap.byText.get(String(row.text).replace(/\r\n/g, '\n').trim()))
+      || '';
+  };
+
+  const branchBigrams = branchInfo.branches.map(b => {
+    const s = new Set();
+    for (const idx of b.indices) {
+      for (const bg of extractBigrams(script[idx]?.text)) s.add(bg);
+      for (const bg of extractBigrams(getTrans(script[idx]))) s.add(bg);
+    }
+    return s;
+  });
+  const bgFreq = new Map();
+  for (const s of branchBigrams) {
+    for (const bg of s) bgFreq.set(bg, (bgFreq.get(bg) || 0) + 1);
+  }
+
+  const preDur = buildTimelineForIndices(script, branchInfo.preIndices, cacheRoots).totalSec;
+  const branchDurs = branchInfo.branches.map(b =>
+    Math.max(0, buildTimelineForIndices(script, b.indices, cacheRoots).totalSec - 3.0)
+  );
+  const BRANCH_GAP = 2.0;
+
+  let bestOrder = defaultOrder;
+  let bestScore = -1;
+  let defaultScore = 0;
+
+  for (const perm of getPermutations(n)) {
+    let cur = preDur;
+    const windows = perm.map((bIdx, pos) => {
+      if (pos > 0) cur += BRANCH_GAP;
+      const start = winStart + cur * scale;
+      const dur = branchDurs[bIdx];
+      cur += dur;
+      return { bIdx, start, end: start + dur * scale };
+    });
+
+    let score = 0;
+    for (const dm of rawDanmaku) {
+      if (dm.time < windows[0].start - 1 || dm.time > windows[windows.length - 1].end + 3) continue;
+      const w = windows.find(x => dm.time >= x.start && dm.time <= x.end + 3);
+      if (!w) continue;
+      const dBgs = extractBigrams(dm.text);
+      for (const bg of dBgs) {
+        if (branchBigrams[w.bIdx].has(bg)) {
+          score += (bgFreq.get(bg) === 1 ? 2 : 0.5);
+        }
+      }
+    }
+
+    const isDefault = perm.every((v, idx) => v === idx);
+    if (isDefault) defaultScore = score;
+    if (score > bestScore) {
+      bestScore = score;
+      bestOrder = perm;
+    }
+  }
+
+  const autoDetected = bestScore >= 2.0 && bestScore >= defaultScore + 2.0 && !bestOrder.every((v, i) => v === i);
+  return {
+    order: autoDetected ? bestOrder : defaultOrder,
+    autoDetected,
+    score: autoDetected ? bestScore : defaultScore,
+    defaultScore
+  };
 }
 
 function parseBvidInput(input) {
@@ -398,12 +550,14 @@ function dedupeDanmakuItems(items) {
   return out;
 }
 
-function alignDanmakuForStory({ key, script, cacheRoots = [], bvid, cid, page = 1, title = '', part = '', duration = 0, xml = '', branchMode = 'auto' }) {
+function alignDanmakuForStory({ key, script, cacheRoots = [], dataRoots = [], bvid, cid, page = 1, title = '', part = '', duration = 0, xml = '', branchMode = 'auto', branchOrder = null }) {
   const { branchInfo, all, single, replay } = buildBranchTimelines(script, cacheRoots);
   const hintName = part || title;
   const rawDur = Number(duration) > 0 ? Number(duration) : all.totalSec;
   let chosenTl = all;
   let resolvedMode = branchInfo.hasBranches ? 'all' : 'linear';
+  let resolvedOrderStr = '';
+  let resolvedOrderAuto = false;
 
   if (branchInfo.hasBranches) {
     const req = String(branchMode || 'auto').toLowerCase();
@@ -452,12 +606,34 @@ function alignDanmakuForStory({ key, script, cacheRoots = [], bvid, cid, page = 
     }
   }
 
+  const rawList = parseDanmakuXml(xml);
+  if (branchInfo.hasBranches && resolvedMode === 'all') {
+    const explicitOrder = parseBranchOrder(branchOrder, branchInfo.branches.length);
+    let chosenOrder = explicitOrder;
+    if (!chosenOrder) {
+      const preScale = all.totalSec > 0 ? (rawDur / all.totalSec) : 1;
+      const transMap = loadLocalTranslationMap(key, dataRoots);
+      const det = detectBestBranchOrder({
+        script,
+        branchInfo,
+        rawDanmaku: rawList,
+        winStart: 0,
+        scale: preScale,
+        cacheRoots,
+        transMap
+      });
+      chosenOrder = det.order;
+      resolvedOrderAuto = det.autoDetected;
+    }
+    chosenTl = buildOrderedAllTimeline(script, branchInfo, chosenOrder, cacheRoots);
+    resolvedOrderStr = chosenOrder.map(i => i + 1).join('-');
+  }
+
   const { totalSec, tracks } = chosenTl;
   const videoDur = Number(duration) > 0 ? Number(duration) : totalSec;
   const scale = totalSec > 0 ? (videoDur / totalSec) : 1;
   const ratio = videoDur > 0 ? (totalSec / videoDur) : 1;
   const confidence = (ratio >= 0.85 && ratio <= 1.18) ? 'high' : (ratio >= 0.72 && ratio <= 1.32) ? 'medium' : 'low';
-  const rawList = parseDanmakuXml(xml);
   const items = [];
 
   if (tracks.length) {
@@ -494,6 +670,7 @@ function alignDanmakuForStory({ key, script, cacheRoots = [], bvid, cid, page = 
       title,
       part,
       branchMode: resolvedMode,
+      ...(resolvedOrderStr ? { branchOrder: resolvedOrderStr, branchOrderAuto: resolvedOrderAuto } : {}),
       duration: Math.round(videoDur),
       simDuration: Number(totalSec.toFixed(1)),
       ratio: Number(ratio.toFixed(3)),
@@ -688,6 +865,7 @@ async function refreshStoryDanmaku({
   key,
   catalog = [],
   cacheRoots = [],
+  dataRoots = [],
   danmakuRoots = [],
   sourceMapFiles = [],
   userDanmakuDir,
@@ -763,7 +941,7 @@ async function refreshStoryDanmaku({
       const storyMeta = (catalog || []).find(c => c.key === key) || null;
       if (storyMeta) {
         const concat = await selectBestSinglePConcat({
-          key, storyMeta, catalog, script, getScript, cacheRoots, bvid: src.bvid, cid, page: 1, title, part, duration, xml
+          key, storyMeta, catalog, script, getScript, cacheRoots, dataRoots, bvid: src.bvid, cid, page: 1, title, part, duration, xml, branchOrderByKey: src.branchOrder ? { [key]: src.branchOrder } : {}
         });
         if (concat && concat.confidence !== 'low' && concat.byKey.has(key)) {
           aligned = concat.byKey.get(key);
@@ -793,6 +971,7 @@ async function refreshStoryDanmaku({
         key,
         script,
         cacheRoots,
+        dataRoots,
         bvid: src.bvid,
         cid,
         page: pageNum,
@@ -800,7 +979,8 @@ async function refreshStoryDanmaku({
         part,
         duration,
         xml,
-        branchMode: src.branchMode || 'auto'
+        branchMode: src.branchMode || 'auto',
+        branchOrder: src.branchOrder || null
       });
     }
     merged = merged ? mergeDanmakuPayloads(merged, aligned) : aligned;
@@ -831,6 +1011,7 @@ async function refreshBatchDanmaku({
   danmakuRoots = [],
   sourceMapFiles = [],
   cacheRoots = [],
+  dataRoots = [],
   maxChecks = 20,
   cooldownMs = 12 * 3600 * 1000,
   progress = () => {}
@@ -853,6 +1034,7 @@ async function refreshBatchDanmaku({
         key: item.key,
         catalog,
         cacheRoots,
+        dataRoots,
         danmakuRoots,
         sourceMapFiles,
         userDanmakuDir,
@@ -897,16 +1079,19 @@ function parseEpisodeOrder(partName, pageIdx, totalLen) {
   return -1;
 }
 
-function alignConcatenatedDanmaku({ episodes, cacheRoots = [], bvid, cid, page = 1, title = '', part = '', duration = 0, xml = '' }) {
+function alignConcatenatedDanmaku({ episodes, cacheRoots = [], dataRoots = [], branchOrderByKey = {}, bvid, cid, page = 1, title = '', part = '', duration = 0, xml = '' }) {
   const SEG_GAP = 4.0;
   let cursorSec = 0;
   const segments = [];
   for (let i = 0; i < (episodes || []).length; i++) {
     const ep = episodes[i];
-    const tl = buildAutoPlayTimeline(ep.script, cacheRoots);
+    const branchInfo = parseScriptBranches(ep.script);
+    const tl = branchInfo.hasBranches
+      ? buildOrderedAllTimeline(ep.script, branchInfo, Array.from({ length: branchInfo.branches.length }, (_, k) => k), cacheRoots)
+      : buildAutoPlayTimeline(ep.script, cacheRoots);
     const segStart = cursorSec;
     const segEnd = segStart + tl.totalSec;
-    segments.push({ key: ep.key, script: ep.script, tl, segStart, segEnd });
+    segments.push({ key: ep.key, script: ep.script, branchInfo, tl, segStart, segEnd });
     cursorSec = segEnd + (i + 1 < episodes.length ? SEG_GAP : 0);
   }
   const totalConcatSec = Math.max(1, cursorSec);
@@ -920,6 +1105,28 @@ function alignConcatenatedDanmaku({ episodes, cacheRoots = [], bvid, cid, page =
   for (const seg of segments) {
     const winStart = seg.segStart * scale;
     const winEnd = seg.segEnd * scale;
+    let resolvedOrderStr = '';
+    let resolvedOrderAuto = false;
+    if (seg.branchInfo?.hasBranches) {
+      const explicitOrder = parseBranchOrder(branchOrderByKey?.[seg.key], seg.branchInfo.branches.length);
+      let chosenOrder = explicitOrder;
+      if (!chosenOrder) {
+        const transMap = loadLocalTranslationMap(seg.key, dataRoots);
+        const det = detectBestBranchOrder({
+          script: seg.script,
+          branchInfo: seg.branchInfo,
+          rawDanmaku: rawList,
+          winStart,
+          scale,
+          cacheRoots,
+          transMap
+        });
+        chosenOrder = det.order;
+        resolvedOrderAuto = det.autoDetected;
+      }
+      seg.tl = buildOrderedAllTimeline(seg.script, seg.branchInfo, chosenOrder, cacheRoots);
+      resolvedOrderStr = chosenOrder.map(i => i + 1).join('-');
+    }
     const tracks = seg.tl.tracks;
     const items = [];
     if (tracks.length) {
@@ -956,6 +1163,7 @@ function alignConcatenatedDanmaku({ episodes, cacheRoots = [], bvid, cid, page =
         page,
         title,
         part,
+        ...(resolvedOrderStr ? { branchMode: 'all', branchOrder: resolvedOrderStr, branchOrderAuto: resolvedOrderAuto } : {}),
         duration: Math.round(videoDur),
         simDuration: Number(totalConcatSec.toFixed(1)),
         ratio: Number(ratio.toFixed(3)),
@@ -1159,7 +1367,7 @@ function getCandidateConcatSequences(storyMeta, catalog) {
   return seqs;
 }
 
-async function selectBestSinglePConcat({ key, storyMeta, catalog, script, getScript, cacheRoots, bvid, cid, page, title, part, duration, xml }) {
+async function selectBestSinglePConcat({ key, storyMeta, catalog, script, getScript, cacheRoots, dataRoots = [], branchOrderByKey = {}, bvid, cid, page, title, part, duration, xml }) {
   const seqs = getCandidateConcatSequences(storyMeta, catalog);
   const scriptCache = new Map([[key, script]]);
   let best = null;
@@ -1177,7 +1385,7 @@ async function selectBestSinglePConcat({ key, storyMeta, catalog, script, getScr
     }
     if (episodes.length <= 1 || !episodes.some(e => e.key === key)) continue;
     const concat = alignConcatenatedDanmaku({
-      episodes, cacheRoots, bvid, cid, page, title, part, duration, xml
+      episodes, cacheRoots, dataRoots, branchOrderByKey, bvid, cid, page, title, part, duration, xml
     });
     const dist = Math.abs((concat.totalConcatSec / Math.max(1, duration)) - 1);
     if (concat.confidence !== 'low' && dist < bestDist) {
@@ -1351,9 +1559,11 @@ async function selectStoryDanmakuSource({
   page = 0,
   mode = 'replace',
   branchMode = 'auto',
+  branchOrder = null,
   save = true,
   catalog = [],
   cacheRoots = [],
+  dataRoots = [],
   danmakuRoots = [],
   userDanmakuDir,
   fetchScript = null
@@ -1441,7 +1651,7 @@ async function selectStoryDanmakuSource({
       const singleRatio = pg.duration > 0 ? (singleTl.totalSec / pg.duration) : 1;
       if (singleRatio < 0.72) {
         const bestConcat = await selectBestSinglePConcat({
-          key, storyMeta, catalog, script, getScript, cacheRoots, bvid: parsed.bvid, cid: pg.cid, page: 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml
+          key, storyMeta, catalog, script, getScript, cacheRoots, dataRoots, branchOrderByKey: branchOrder ? { [key]: branchOrder } : {}, bvid: parsed.bvid, cid: pg.cid, page: 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml
         });
         if (bestConcat && bestConcat.byKey.has(key)) {
           aligned = bestConcat.byKey.get(key);
@@ -1454,6 +1664,7 @@ async function selectStoryDanmakuSource({
         key,
         script,
         cacheRoots,
+        dataRoots,
         bvid: parsed.bvid,
         cid: pg.cid,
         page: chosenIdx + 1,
@@ -1461,7 +1672,8 @@ async function selectStoryDanmakuSource({
         part: pg.part || '',
         duration: pg.duration,
         xml,
-        branchMode
+        branchMode,
+        branchOrder
       });
     }
     recordedSources = [{
@@ -1472,6 +1684,7 @@ async function selectStoryDanmakuSource({
       part: pg.part || '',
       duration: pg.duration,
       branchMode: aligned?.sources?.[0]?.branchMode || branchMode,
+      ...(branchOrder && aligned?.sources?.[0]?.branchOrder ? { branchOrder: aligned.sources[0].branchOrder } : {}),
       ...(Number(aligned?.sources?.[0]?.splitEpisodes) > 1 ? { splitEpisodes: Number(aligned.sources[0].splitEpisodes) } : {})
     }];
   }
@@ -1519,6 +1732,7 @@ async function resolveAndAlignStoryDanmaku({
   catalog = [],
   guideLinks = [],
   cacheRoots = [],
+  dataRoots = [],
   danmakuRoots = [],
   sourceMapFiles = [],
   userDanmakuDir,
@@ -1693,7 +1907,7 @@ async function resolveAndAlignStoryDanmaku({
   // Try loading best-ratio sibling episode sequence for single-P concatenated split
   const xml = await fetchBiliDanmakuXml(pg.cid);
   const concat = await selectBestSinglePConcat({
-    key, storyMeta, catalog, script, getScript, cacheRoots, bvid: candidateBv, cid: pg.cid, page: 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml
+    key, storyMeta, catalog, script, getScript, cacheRoots, dataRoots, bvid: candidateBv, cid: pg.cid, page: 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml
   });
 
   if (concat && concat.confidence !== 'low') {
@@ -1757,5 +1971,8 @@ module.exports = {
   refreshStoryDanmaku,
   refreshBatchDanmaku,
   resolveAndAlignStoryDanmaku,
-  isCorruptUnsplitPayload
+  isCorruptUnsplitPayload,
+  detectBestBranchOrder,
+  parseBranchOrder,
+  loadLocalTranslationMap
 };

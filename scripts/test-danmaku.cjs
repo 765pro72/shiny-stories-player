@@ -436,6 +436,61 @@ async function main() {
   } finally {
     try { fs.rmSync(tmpGuardDir, { recursive: true, force: true }); } catch {}
   }
+
+  // 6. Auto branch-order detection on BV1Ut4y117XJ (2->1->3) + explicit branchOrder override
+  const toruKeys = [
+    'produce_events/202000401.json',
+    'produce_events/202000402.json',
+    'produce_events/202000403.json',
+    'produce_events/202000404.json',
+    'produce_events/202000411.json'
+  ];
+  const toruEps = toruKeys.map(k => ({
+    key: k,
+    script: JSON.parse(fs.readFileSync(path.join(cacheDir, 'json', k), 'utf8'))
+  }));
+  const bvView = await biliDanmaku.fetchBiliView('BV1Ut4y117XJ');
+  const bvXml = await biliDanmaku.fetchBiliDanmakuXml(bvView.pages[0].cid);
+  const toruConcat = biliDanmaku.alignConcatenatedDanmaku({
+    episodes: toruEps,
+    cacheRoots: [cacheDir],
+    dataRoots: [path.join(root, 'data')],
+    bvid: 'BV1Ut4y117XJ',
+    cid: bvView.pages[0].cid,
+    page: 1,
+    title: bvView.title,
+    part: bvView.pages[0].part,
+    duration: bvView.pages[0].duration,
+    xml: bvXml
+  });
+  const ep1Payload = toruConcat.byKey.get('produce_events/202000401.json');
+  assert.strictEqual(ep1Payload.sources[0].branchOrder, '2-1-3', 'Should auto-detect 2-1-3 branch recording order on BV1Ut4y117XJ');
+  assert.strictEqual(ep1Payload.sources[0].branchOrderAuto, true);
+  const dmImitate = ep1Payload.items.find(x => x.text.includes('你可以模仿我哦'));
+  const dmShare = ep1Payload.items.find(x => x.text.includes('不光是我的这份'));
+  assert(dmImitate && dmImitate.step >= 85 && dmImitate.step <= 104, `Expected 你可以模仿我哦 in Branch 2 (85..104), got ${dmImitate?.step}`);
+  assert(dmShare && dmShare.step >= 59 && dmShare.step <= 75, `Expected 不光是我的这份 in Branch 1 (59..75), got ${dmShare?.step}`);
+
+  const forced123 = biliDanmaku.alignDanmakuForStory({
+    key: 'produce_events/100100102.json',
+    script: branchScript,
+    cacheRoots: [cacheDir],
+    dataRoots: [path.join(root, 'data')],
+    bvid: 'BV1xx411c7mD',
+    cid: 1,
+    page: 1,
+    duration: Math.round(tls.all.totalSec),
+    xml: allXml,
+    branchMode: 'all',
+    branchOrder: '2-1-3'
+  });
+  assert.strictEqual(forced123.sources[0].branchOrder, '2-1-3');
+  assert.strictEqual(forced123.sources[0].branchOrderAuto, false);
+  console.log('PASS auto branch-order detection (BV1Ut4y117XJ -> 2-1-3) & explicit branchOrder override:', {
+    detectedOrder: ep1Payload.sources[0].branchOrder,
+    imitateStep: dmImitate.step,
+    shareStep: dmShare.step
+  });
 }
 
 main().catch(e => { console.error(e); process.exit(1); });

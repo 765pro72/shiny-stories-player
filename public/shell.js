@@ -1784,9 +1784,12 @@
         elHeader.classList.remove('is-hidden');
         document.body.classList.remove('is-clean-fullscreen');
         try { frames.get('index.html')?.iframe?.contentWindow?.postMessage({ type: 'shiny-clean-fullscreen-exit' }, location.origin); } catch {}
-        if (!wasFullscreenBeforeClean || isTrueFullscreen) {
+        const shouldExitFs = isTrueFullscreen || !wasFullscreenBeforeClean;
+        wasFullscreenBeforeClean = false;
+        if (shouldExitFs) {
           setTrueFullscreen(false).catch(() => {});
         }
+        try { frames.get('index.html')?.iframe?.contentWindow?.postMessage({ type: 'shiny-home-refresh-canvas' }, location.origin); } catch {}
         return;
       }
       const isF11 = e.key === 'F11' && !e.ctrlKey && !e.altKey && !e.metaKey;
@@ -1802,16 +1805,20 @@
   let wasFullscreenBeforeClean = false;
 
   function syncFullscreenUI(flag) {
-    const wasFs = isTrueFullscreen;
     isTrueFullscreen = !!flag;
     document.documentElement.dataset.fullscreen = isTrueFullscreen ? '1' : '0';
-    requestAnimationFrame(() => {
+    const refreshStage = () => {
       measureActivePill(true);
       updateIslandPlacement();
-    });
-    if (wasFs && !isTrueFullscreen && document.body.classList.contains('is-clean-fullscreen')) {
+      try { window.dispatchEvent(new Event('resize')); } catch {}
+      try { frames.get('index.html')?.iframe?.contentWindow?.postMessage({ type: 'shiny-home-refresh-canvas' }, location.origin); } catch {}
+    };
+    requestAnimationFrame(refreshStage);
+    setTimeout(refreshStage, 150);
+    if (!isTrueFullscreen && document.body.classList.contains('is-clean-fullscreen')) {
       elHeader.classList.remove('is-hidden');
       document.body.classList.remove('is-clean-fullscreen');
+      wasFullscreenBeforeClean = false;
       try {
         frames.get('index.html')?.iframe?.contentWindow?.postMessage({ type: 'shiny-clean-fullscreen-exit' }, location.origin);
       } catch {}
@@ -2240,13 +2247,16 @@
       if (active) {
         setTrueFullscreen(true).catch(() => {});
       } else {
-        if (!wasFullscreenBeforeClean) setTrueFullscreen(false).catch(() => {});
+        const shouldExitFs = !wasFullscreenBeforeClean;
+        wasFullscreenBeforeClean = false;
+        if (shouldExitFs) setTrueFullscreen(false).catch(() => {});
       }
       setTimeout(() => {
         window.desktop?.isFullScreen?.().then(syncFullscreenUI).catch(() => {});
       }, 360);
       requestAnimationFrame(refreshHome);
       setTimeout(refreshHome, 140);
+      setTimeout(refreshHome, 380);
     }
   });
 
