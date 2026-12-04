@@ -13,15 +13,18 @@
  function renderMaterials(){const host=$('#aiMaterials');host.replaceChildren();materials.forEach((a,i)=>{const b=document.createElement('button');b.type='button';b.textContent=a.name+' ×';b.title='移除本次 AI 可用素材';b.onclick=()=>{materials.splice(i,1);renderMaterials();saveDraft()};host.append(b)})}
  async function enrich(){const result=[];for(const a of materials){const copy={...a};if(a.kind==='model'){try{let json;if(a.source==='import')json=JSON.parse(fflate.strFromU8(candidateFiles.get(a.path)||W().files.get(a.path)));else json=await fetch('/asset-original/'+a.path,{signal:AbortSignal.timeout(15000)}).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()});copy.animations=Object.keys(json.animations||{}).filter(n=>n.length<200)}catch{delete copy.animations;status('部分模型动作清单未能读取，暂不自动改写这些动作；可稍后重试。')}}result.push(copy)}return result}
  function lock(busy){for(const id of ['aiExpand','aiGenerate','aiOutlineScript','aiRepair','aiPolish','aiContinue','aiTestConnection','aiLoadModels','aiApply','aiApplyPlay','aiDirect','aiDirectorApplyPatch','aiLoadProject','aiOpenVoice','aiValidate','aiCorrect','aiCorrectionApply','aiCorrectionPrompt','aiBrowseMaterials','aiBatchContinue','aiBatchFinish'])$('#'+id).disabled=busy||['aiApply','aiApplyPlay'].includes(id)&&!candidate;$('#aiCancel').disabled=!busy;$('#aiCorrectionUndo').disabled=busy||!correctionUndo}
- function splitChunks(text,size){const parts=[];let rest=text;while(rest.length>size){let cut=rest.lastIndexOf('\n',size);if(cut<size*0.5)cut=size;const piece=rest.slice(0,cut).trim();if(piece)parts.push(piece);rest=rest.slice(cut).trim()}if(rest)parts.push(rest);return parts}
+ const EPISODE_HEADER_RE=/^(?:#{1,3}\s*)?(?:第\s*[0-9一二三四五六七八九十百零两]+\s*[话集幕章回部节].*|【[^】]{1,30}(?:第\s*[0-9一二三四五六七八九十百]+|[话集幕章]|EP\.?\s*\d+)[^】]*】|(?:Episode|EP\.?|Chapter|Act)\s*\d+.*|={3,}.*|-{3,}.*)$/i;
+ function extractEpisodeTitle(text){const first=String(text||'').trim().split(/\r?\n/)[0]||'';const m=first.trim().match(EPISODE_HEADER_RE);return m?m[0].replace(/^#{1,3}\s*/,'').slice(0,80):''}
+ function splitChunks(text,size){const lines=String(text||'').replace(/\r\n/g,'\n').split('\n');const sections=[];let cur=[];for(const line of lines){if(EPISODE_HEADER_RE.test(line.trim())&&cur.some(x=>x.trim())){sections.push(cur.join('\n').trim());cur=[line]}else{cur.push(line)}}if(cur.some(x=>x.trim()))sections.push(cur.join('\n').trim());const parts=[];for(const sec of sections){let rest=sec;while(rest.length>size){let cut=rest.lastIndexOf('\n\n',size);if(cut<size*0.4)cut=rest.lastIndexOf('\n',size);if(cut<size*0.35)cut=size;const piece=rest.slice(0,cut).trim();if(piece)parts.push(piece);rest=rest.slice(cut).trim()}if(rest)parts.push(rest)}return parts}
+ function buildContextTail(scenes){if(!Array.isArray(scenes)||!scenes.length)return '';const last=scenes[scenes.length-1];const lines=[];for(let i=Math.max(0,scenes.length-4);i<scenes.length;i++){const s=scenes[i];if(s?.text)lines.push((s.speaker?s.speaker+'：':'')+s.text);for(const c of (s?.captions||[]))if(c?.text)lines.push((c.speaker?c.speaker+'：':'')+c.text)}let recent=lines.slice(-4),chars=0,kept=[];for(let i=recent.length-1;i>=0;i--){if(chars+recent[i].length>400&&kept.length)break;kept.unshift(recent[i]);chars+=recent[i].length}return{上一镜标题:last.label||'',当前背景:last.background||'',当前BGM:last.bgm?.asset||last.music||'',在场角色:(last.characters||[]).map(c=>({asset:c.asset,x:c.x,y:c.y,scale:c.scale,flip:!!c.flip})),最后几句对白:kept}}
  async function storyRequest(conn,extra,messages){const r=await fetch('/api/story-ai/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({connection:{...conn,...extra},messages}),signal:requestController.signal});if(!r.ok){const v=await r.json().catch(()=>({}));throw Error(v.error||'API 连接失败')}const reader=r.body.getReader(),decoder=new TextDecoder();let buf='',text='',seen=false;const consume=row=>{if(!row)return;const e=JSON.parse(row);if(e.type==='delta'){text+=e.text;if(text.length>320000)throw Error('这一批输出过大，已中止重试')}else if(e.type==='done'){seen=true}else if(e.type==='error')throw Error(e.message)};try{while(true){const{value,done:end}=await reader.read();if(end)break;buf+=decoder.decode(value,{stream:true});let i;while((i=buf.indexOf('\n'))>=0){consume(buf.slice(0,i));buf=buf.slice(i+1)}}if(buf.trim())consume(buf)}catch(e){try{await reader.cancel()}catch{}throw e}if(!seen)throw Error('连接提前断开，已保留收到的内容，可修改或重新生成');return{text}}
  function paintBatch(state,label){const box=$('#aiBatchProgress');if(!box)return;if(!state){box.hidden=true;$('#aiBatchContinue').hidden=true;$('#aiBatchFinish').hidden=true;return}box.hidden=false;const bar=$('#aiBatchBar'),text=$('#aiBatchText');bar.max=state.chunks.length;bar.value=state.index;const next=Math.min(state.index+1,state.chunks.length);text.textContent=label||('已完成 '+state.index+'/'+state.chunks.length+' 批 · '+state.scenes.length+' 个分镜');const more=!!batchState&&state.index<state.chunks.length;$('#aiBatchContinue').hidden=!more;$('#aiBatchFinish').hidden=!more;if(more)$('#aiBatchContinue').textContent='继续分批（第 '+next+'/'+state.chunks.length+' 批）'}
- function writeBatchScript(state){$('#aiScript').value=JSON.stringify({title:state.meta.title||'AI 分镜',description:state.meta.description||'',...(state.meta.music?{music:state.meta.music}:{}),scenes:state.scenes},null,2)}
+ function writeBatchScript(state){const payload={title:state.meta.title||'AI 分镜',description:state.meta.description||'',...(state.meta.music?{music:state.meta.music}:{}),scenes:state.scenes};$('#aiScript').value=state.scenes.length>80?JSON.stringify(payload):JSON.stringify(payload,null,2)}
  function chunkCount(state,text){
-   const total=Number($('#aiSceneCount').value)||0;
-   const whole=String(state.sourceText||'').length||text.length;
-   const share=Math.max(1,Math.ceil(total*text.length/whole));
-   return Math.max(1,Math.min(6,share));
+   if(state.kind==='scene'){const r=state.chunks[state.index];return r?Math.max(1,Number(r.to)-Number(r.from)+1):3}
+   const s=String(text||'');
+   const lineEst=Math.ceil(s.split(/\n+/).filter(l=>l.trim()).length/2);
+   return Math.max(2,Math.min(18,Math.max(lineEst,Math.ceil(s.length/180))));
  }
  function chunkBudget(text){return Math.max(2048,Math.min(16384,2048+Math.round(String(text||'').length*1.6)))}
  function sceneRanges(total,size){const list=[];for(let from=1;from<=total;from+=size)list.push({from,to:Math.min(total,from+size-1),total});return list}
@@ -31,7 +34,7 @@
   const budget=range
     ? Math.max(3072,Math.min(32768,1536+(Number(range.to)-Number(range.from)+1)*1800))
     : Math.min(Number(state.budget)||8192,chunkBudget(source));
-   const bmsg=A.messages('script-chunk',{setting:$('#aiSetting').value,style:writingStyle(),count:chunkCount(state,source),materials:state.materials,chunk:state.kind==='scene'?'':text,chunkIndex:state.index+1,chunkTotal:state.chunks.length,tail:state.tail,sceneRange:range});
+   const bmsg=A.messages('script-chunk',{outline:state.kind==='scene'?state.sourceText:($('#aiOutline').value||'').slice(0,1500),setting:$('#aiSetting').value,style:writingStyle(),count:chunkCount(state,source),materials:state.materials,chunk:state.kind==='scene'?'':text,chunkIndex:state.index+1,chunkTotal:state.chunks.length,tail:state.tail,episodeTitle:extractEpisodeTitle(source),sceneRange:range});
    try{
      const part=await storyRequest(conn,{maxTokens:budget},bmsg);
      const parsed=A.parse(part.text);
@@ -45,7 +48,8 @@
          const r1={from:range.from,to:mid,total:range.total};
          const r2={from:mid+1,to:range.to,total:range.total};
          const a=await generateChunk({...state,chunks:[r1],index:0},conn,'',depth+1);
-         const b=await generateChunk({...state,chunks:[r2],index:0,tail:state.tail},conn,'',depth+1);
+         const nextTail=buildContextTail([...state.scenes,...a.list])||state.tail;
+         const b=await generateChunk({...state,chunks:[r2],index:0,tail:nextTail},conn,'',depth+1);
          return {parsed:a.parsed,list:[...a.list,...b.list]};
        }else if(state.kind==='scene'&&range){
          status('单场分镜输出被截断，提高上限重新生成（第 '+(depth+1)+' 次）');
@@ -57,7 +61,8 @@
          const cut=Math.floor(text.length/2);
          status('这一批输出被截断或超出上限，自动拆为两段重试（第 '+(depth+1)+' 次）');
          const a=await generateChunk(state,conn,text.slice(0,cut).trim(),depth+1);
-         const b=await generateChunk(state,conn,text.slice(cut).trim(),depth+1);
+         const nextTail=buildContextTail([...state.scenes,...a.list])||state.tail;
+         const b=await generateChunk({...state,tail:nextTail},conn,text.slice(cut).trim(),depth+1);
          return {parsed:a.parsed,list:[...a.list,...b.list]};
        }
      }
@@ -75,8 +80,7 @@
      if(!list.length)throw Error('这一批没有返回分镜，请减少预计分镜数或缩短文案');
      if(i===0)state.meta={title:parsed.title,description:parsed.description,music:parsed.music};
      state.scenes.push(...list);
-     const last=list[list.length-1];
-     state.tail=((last&&last.captions)||[]).map(r=>r.text).filter(Boolean).slice(-2).join(' ').slice(0,120);
+     state.tail=buildContextTail(state.scenes);
      state.index=i+1;writeBatchScript(state);paintBatch(state,'');
    }
  }
@@ -95,7 +99,7 @@
     if(['script','outline-script'].includes(mode)&&(sourceText.length>3500||batchState||outlineNeedsBatch)){
       const wantedScenes=Math.max(1,Math.min(60,Number($('#aiSceneCount').value)||12));
       const sceneSplit=sourceText.length<=3500&&wantedScenes>6;
-      if(!batchState){batchState={sourceText,kind:sceneSplit?'scene':'text',chunks:sceneSplit?sceneRanges(wantedScenes,3):splitChunks(sourceText,1200),scenes:[],meta:{},tail:'',index:0,materials:available,budget:Math.max(Number(conn.maxTokens)||8192,Math.min(32768,4096+Math.round(sourceText.length*0.9)))}}
+      if(!batchState){batchState={sourceText,kind:sceneSplit?'scene':'text',chunks:sceneSplit?sceneRanges(wantedScenes,3):splitChunks(sourceText,1800),scenes:[],meta:{},tail:'',index:0,materials:available,budget:Math.max(Number(conn.maxTokens)||8192,Math.min(32768,4096+Math.round(sourceText.length*0.9)))}}
       else{batchState.materials=available}
       paintBatch(batchState,'准备生成 · 共 '+batchState.chunks.length+' 批');
       try{await runBatches(batchState,conn)}catch(e){const aborted=e&&e.name==='AbortError';scriptFeedback('第 '+Math.min(batchState.index+1,batchState.chunks.length)+'/'+batchState.chunks.length+' 批'+(aborted?'已停止':'失败')+'：'+(aborted?'已保留完成部分':String(e&&e.message||e))+'。已完成 '+batchState.scenes.length+' 个分镜并写入脚本框，可点「继续分批」重试。','warning',true);status('分批已暂停 · 已完成 '+batchState.index+'/'+batchState.chunks.length+' 批');saveDraft();return}

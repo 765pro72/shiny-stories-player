@@ -849,6 +849,22 @@ dialog.dm-panel-dialog:not([open]) {
   background: rgba(0, 174, 236, 0.22);
   color: #7dd3fc;
 }
+.dm-adv-fold {
+  margin-bottom: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+}
+.dm-adv-fold summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: #9ca3af;
+  user-select: none;
+}
+.dm-adv-fold summary:hover {
+  color: #e5e7eb;
+}
 
 @media (max-width: 640px) {
   dialog.dm-panel-dialog {
@@ -863,7 +879,7 @@ dialog.dm-panel-dialog:not([open]) {
 }
 
 @media (pointer: coarse) {
-  .dm-tab-btn, .dm-chip-btn, .dm-import-box button, .dm-search-row button, .dm-words-add button, .dm-standalone-trigger, .dm-toolbar-toggle {
+  .dm-tab-btn, .dm-chip-btn, .dm-import-box button, .dm-search-row button, .dm-words-add button, .dm-standalone-trigger, .dm-toolbar-toggle, .dm-page-pill, .dm-align-pill {
     min-height: 40px;
   }
   .dm-slider-row input[type="range"] {
