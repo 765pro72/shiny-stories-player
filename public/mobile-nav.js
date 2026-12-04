@@ -137,12 +137,20 @@
       });
     };
 
+    const MOB_BADGE_KIND = { story: 'stories', card: 'cards', wardrobe: 'models' };
     for (const mod of priorityModules) {
       const link = document.createElement('a');
       link.className = 'nav-tab';
       link.href = mod.href;
       if (mod.id === activeModuleId) link.classList.add('is-active');
       link.innerHTML = `${mod.icon}<span>${mod.label}</span>`;
+      const bKind = MOB_BADGE_KIND[mod.id];
+      if (bKind && window.ShinyNewBadges?.count(bKind) > 0) {
+        const b = document.createElement('span');
+        b.className = 'mob-new-badge';
+        b.textContent = 'NEW';
+        link.append(b);
+      }
       link.setAttribute('aria-label', mod.label);
       wireTab(link, mod.href);
       nav.append(link);

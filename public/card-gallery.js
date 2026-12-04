@@ -127,17 +127,23 @@ function filter(){
     if((media==='movie'||media==='two-movies')&&c.name?.includes('白いツバサ'))return false;
     return (!rarity||CardTaxonomy.rarity(c)===rarity)&&(!type||c.type===type)&&(!currentIdol||idolOf(c)===currentIdol)&&(!currentUnit||unitMembers(currentUnit).includes(idolOf(c)))&&(!media||(media==='prelude'&&c.collection==='PreludeCollection')||(media==='two-images'&&c.images?.length>1)||(media==='two-movies'&&c.movies?.length>1)||(media==='movie'&&c.movies?.length))&&`${c.name} ${c.id} ${idolOf(c)}`.toLowerCase().includes(q);
   });
-  filtered.sort((a,b)=>CardTaxonomy.compare(a,b,$('#sortField').value,$('#sortDirection').value));page=0;render();
+  filtered.sort((a,b)=>{
+    const an=window.ShinyNewBadges?.isNew('cards',a.id)?1:0;
+    const bn=window.ShinyNewBadges?.isNew('cards',b.id)?1:0;
+    if(an!==bn)return bn-an;
+    return CardTaxonomy.compare(a,b,$('#sortField').value,$('#sortDirection').value);
+  });page=0;render();
 }
 let groups=[];
 const unitMembers=name=>groups.find(g=>g[1]===name)?.[2]||[];
 function buildIndex(){
   const counts=new Map;for(const c of cards)counts.set(idolOf(c),(counts.get(idolOf(c))||0)+1);
+  const newByIdol=new Map;for(const c of cards)if(window.ShinyNewBadges?.isNew('cards',c.id))newByIdol.set(idolOf(c),(newByIdol.get(idolOf(c))||0)+1);
   const host=$('#unitIndex');host.replaceChildren();
   for(const [icon,name,members] of groups){
-    const total=members.reduce((n,idol)=>n+(counts.get(idol)||0),0),unit=el('section',null,'unit');unit.dataset.unit=name;unit.dataset.unitNumber=String(host.children.length+1).padStart(2,'0');
-    const heading=el('button',null,'unit-heading');heading.append(el('span',`${icon} ${name}`),el('small',`${total} 张`));heading.onclick=()=>selectUnit(name);unit.append(heading);
-    for(const idol of members){const count=counts.get(idol)||0,details=el('div',null,'card-idol');const b=el('button');b.dataset.idol=idol;b.append(el('span',idol),el('small',`${count} 张`));b.disabled=!count;b.onclick=()=>selectIdol(idol,name);details.append(b);unit.append(details)}host.append(unit)
+    const total=members.reduce((n,idol)=>n+(counts.get(idol)||0),0),unitNew=members.reduce((n,idol)=>n+(newByIdol.get(idol)||0),0),unit=el('section',null,'unit');unit.dataset.unit=name;unit.dataset.unitNumber=String(host.children.length+1).padStart(2,'0');
+    const heading=el('button',null,'unit-heading');const hLabel=el('span',`${icon} ${name}`);if(unitNew>0){const dot=el('span','NEW','shiny-new-dot');hLabel.append(dot);}heading.append(hLabel,el('small',`${total} 张`));heading.onclick=()=>selectUnit(name);unit.append(heading);
+    for(const idol of members){const count=counts.get(idol)||0,nNew=newByIdol.get(idol)||0,details=el('div',null,'card-idol');const b=el('button');b.dataset.idol=idol;const iLabel=el('span',idol);if(nNew>0)iLabel.append(el('span','NEW','shiny-new-dot'));b.append(iLabel,el('small',`${count} 张`));b.disabled=!count;b.onclick=()=>selectIdol(idol,name);details.append(b);unit.append(details)}host.append(unit)
   }
 }
 function markUnit(unit){document.querySelectorAll('#unitIndex>.unit').forEach(node=>{node.classList.toggle('is-selected',node.dataset.unit===unit);const heading=node.querySelector('.unit-heading');if(matchMedia('(max-width:850px)').matches)heading?.setAttribute('aria-expanded',String(node.dataset.unit===unit));else heading?.removeAttribute('aria-expanded')})}
@@ -954,7 +960,10 @@ async function loadCardGallery() {
     groups = unitGroups;
     if (badges) {
       badges.reconcile('cards', cards.map(card => card.id));
-      if (!cardGalleryReady) badges.mountClearButton(document.querySelector('#cardArchive .collection-heading'), 'cards', render);
+      if (!cardGalleryReady) {
+        badges.mountClearButton(document.querySelector('#cardArchive .collection-heading'), 'cards', () => { buildIndex(); filter(); });
+        badges.onChange(() => { buildIndex(); render(); });
+      }
     }
     const verifiedCards = cards.filter(card => !card.metadataPending);
     window.ModuleDirectory?.stats('cards', [

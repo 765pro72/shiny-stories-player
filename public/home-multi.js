@@ -53,6 +53,13 @@
   return speakExtra(i,null,v.id);
  }
  const speakPrimary=stage.speak;stage.speak=(...args)=>{stopExtra();lastExtra=null;return speakPrimary(...args)};
+ const CHIBI_PREF_KEY='shiny.home.randomIncludeChibi';
+ function isRandomChibiEnabled(){try{return localStorage.getItem(CHIBI_PREF_KEY)!=='0';}catch{return true;}}
+ function pickRandomOutfit(person){
+  const list=isRandomChibiEnabled()?person.outfits:person.outfits.filter(o=>!isChibiOutfit(o));
+  const pool=list.length?list:person.outfits;
+  return pool[Math.floor(Math.random()*pool.length)];
+ }
  function randomizeSlot(slotIdx){
   const catalog=cat();
   if(!catalog||!catalog.length)return;
@@ -61,7 +68,7 @@
   let pool=catalog.filter(p=>!otherIdols.has(p.id));
   if(!pool.length)pool=catalog;
   const p=pool[Math.floor(Math.random()*pool.length)];
-  const outfit=p.outfits[Math.floor(Math.random()*p.outfits.length)];
+  const outfit=pickRandomOutfit(p);
   stopExtra();
   entries[currentSlot]={idol:p.id,outfit:outfit.key};
   if(currentSlot===0){
@@ -84,7 +91,7 @@
   stopExtra();
   for(let i=0;i<count;i++){
    const p=shuffled[i%shuffled.length];
-   const outfit=p.outfits[Math.floor(Math.random()*p.outfits.length)];
+   const outfit=pickRandomOutfit(p);
    entries[i]={idol:p.id,outfit:outfit.key};
    if(i===0){
     stage.chooseIdol(p.id);
@@ -97,6 +104,11 @@
   edit(editing);
   save();
   window.previewOutfit?.();
+ }
+ const chkRandomChibi=$('#chkRandomIncludeChibi');
+ if(chkRandomChibi){
+  chkRandomChibi.checked=isRandomChibiEnabled();
+  chkRandomChibi.addEventListener('change',()=>{try{localStorage.setItem(CHIBI_PREF_KEY,chkRandomChibi.checked?'1':'0');}catch{}});
  }
  $('#btnRandomCurrent')?.addEventListener('click',()=>randomizeSlot(editing));
  $('#btnRandomAll')?.addEventListener('click',()=>randomizeAll(entries.length||5));

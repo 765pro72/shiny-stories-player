@@ -279,10 +279,21 @@
     document.querySelectorAll('.model-card').forEach(card => card.classList.toggle('active', card.dataset.key === selected?.key));
   }
 
+  let onlyNewModels = false;
+  function getAllModelChoices() {
+    const unique = new Map();
+    for (const p of catalog) {
+      for (const c of (p.outfits || [])) if (!unique.has(c.path)) unique.set(c.path, { ...c, _owner: p });
+      for (const c of (chibiByOwner.get(String(p.id)) || [])) if (!unique.has(c.path)) unique.set(c.path, { ...c, _owner: p });
+    }
+    return [...unique.values()];
+  }
   function filter() {
     const query = $('#modelSearch').value.toLowerCase(), type = $('#modelType').value, level = $('#modelRarity').value;
     document.querySelectorAll('#wardrobeScopes button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scope === type)));
-    filtered = choices.filter(c => (!type || kind(c) === type) && (!level || rarity(c) === level) && `${c.label} ${c.id} ${c.key}`.toLowerCase().includes(query));
+    const source = onlyNewModels ? getAllModelChoices() : choices;
+    filtered = source.filter(c => (!onlyNewModels || window.ShinyNewBadges?.isNew('models', c.path)) && (!type || kind(c) === type) && (!level || rarity(c) === level) && `${c.label} ${c.id} ${c.key}`.toLowerCase().includes(query));
+    filtered.sort((a, b) => (window.ShinyNewBadges?.isNew('models', b.path) ? 1 : 0) - (window.ShinyNewBadges?.isNew('models', a.path) ? 1 : 0));
     page = 0; draw();
   }
 
@@ -346,19 +357,52 @@
       [every.filter(o => kind(o) === 'daily').length, '套日常衣装'],
       [every.filter(o => kind(o) === 'stage' || kind(o) === 'cb_costume').length, '套舞台/演出服']
     ]);
+    function syncModelNewIndicators() {
+      const n = window.ShinyNewBadges?.count('models') || 0;
+      const btnNew = document.getElementById('btnOnlyNewModels');
+      if (btnNew) {
+        btnNew.hidden = n <= 0 && !onlyNewModels;
+        btnNew.textContent = onlyNewModels ? `✨ 显示全部 (${choices.length})` : `✨ 仅看 NEW (${n})`;
+        btnNew.classList.toggle('is-active', onlyNewModels);
+      }
+      document.querySelectorAll('#idolIndex button').forEach(b => {
+        const p = catalog.find(x => String(x.id) === String(b.dataset.id));
+        if (!p) return;
+        const pList = [...(p.outfits || []), ...(chibiByOwner.get(String(p.id)) || [])];
+        const hasNew = pList.some(o => window.ShinyNewBadges?.isNew('models', o.path));
+        b.querySelector('.shiny-new-dot')?.remove();
+        if (hasNew) {
+          const dot = document.createElement('span');
+          dot.className = 'shiny-new-dot';
+          dot.textContent = 'NEW';
+          b.append(dot);
+        }
+      });
+    }
     if (window.ShinyNewBadges) {
       await window.ShinyNewBadges.ready;
       window.ShinyNewBadges.reconcile('models', every.map(o => o.path));
-      window.ShinyNewBadges.mountClearButton(document.querySelector('.model-results .collection-heading'), 'models', () => draw());
+      const headEl = document.querySelector('.model-results .collection-heading');
+      if (headEl && !document.getElementById('btnOnlyNewModels')) {
+        const onlyBtn = document.createElement('button');
+        onlyBtn.type = 'button';
+        onlyBtn.id = 'btnOnlyNewModels';
+        onlyBtn.className = 'btn-clear-new-badges';
+        onlyBtn.onclick = () => { onlyNewModels = !onlyNewModels; syncModelNewIndicators(); filter(); };
+        headEl.append(onlyBtn);
+      }
+      window.ShinyNewBadges.mountClearButton(headEl, 'models', () => { onlyNewModels = false; syncModelNewIndicators(); filter(); });
+      window.ShinyNewBadges.onChange(() => { syncModelNewIndicators(); draw(); });
     }
     catalog = allWithSpecial;
     for (const person of catalog) {
       const button = document.createElement('button');
       button.dataset.id = person.id;
       button.textContent = person.name;
-      button.onclick = () => chooseOwner(person);
+      button.onclick = () => { onlyNewModels = false; chooseOwner(person); syncModelNewIndicators(); };
       $('#idolIndex').append(button);
     }
+    syncModelNewIndicators();
     const req = params.get('idol') || prefs.members?.[slot]?.idol || prefs.idol || '1';
     const matched = catalog.find(p => String(p.id) === String(req) || p.name === req) || catalog[0];
     chooseOwner(matched);

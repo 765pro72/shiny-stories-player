@@ -2011,6 +2011,52 @@ html[data-theme="dark"] .btn-clear-new-badges:hover {
   display: none !important;
 }
 
+.home-random-chibi-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(120, 120, 130, 0.25);
+  background: rgba(120, 120, 130, 0.08);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+.home-random-chibi-opt input[type="checkbox"] {
+  accent-color: #c04b78;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .home-random-chibi-opt {
+    min-height: 44px;
+    padding: 8px 14px;
+  }
+}
+
+.shiny-new-dot {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #fff;
+  background: linear-gradient(135deg, #ff3b6b, #ff7b47);
+  vertical-align: middle;
+}
+html[data-theme="dark"] .shiny-new-dot {
+  color: #161108;
+  background: linear-gradient(135deg, #ffe29f, #f59e0b);
+}
+
 /* ── Global Dark Mode Safety Net for All Inputs, Selects, Textareas & 怪文书 Studio ── */
 html[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not(.lfo-pill-select),
 html[data-theme="dark"] textarea,

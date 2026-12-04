@@ -174,6 +174,7 @@
    const earlier=webRoom==='host' ? playedPath.slice(-1024) : null;
    playedPath.push(index);
    if(webRoom==='host' && (track.text || track.select)) emit('web-room-track',{track:index,history:earlier});
+   try{window.dispatchEvent(new CustomEvent('scenario-track-play',{detail:{index,track}}));}catch{}
    return playTrack(track);
   };
   const log = p._scenarioLogLayer;
@@ -226,11 +227,12 @@
     }
    });
   }
-  p.pause=()=>{nativePause();try{sound.pauseSeAndVoice();}catch{}stage._spineMap.forEach(s=>{s.autoUpdate=false})};
-  p.resume=()=>{nativeResume();stage._spineMap.forEach(s=>{s.autoUpdate=true});try{if(p._currentVoiceIsLooping&&!p._scenarioPlayer?._textPlayer?.playing){p._currentVoice?.stop?.();p._currentVoiceIsLooping=false;}else{sound.resumeSeAndVoice();}}catch{}};
+  p.pause=()=>{nativePause();try{sound.pauseSeAndVoice();}catch{}stage._spineMap.forEach(s=>{s.autoUpdate=false});try{window.dispatchEvent(new CustomEvent('scenario-pause',{detail:{paused:true}}));}catch{}};
+  p.resume=()=>{nativeResume();stage._spineMap.forEach(s=>{s.autoUpdate=true});try{if(p._currentVoiceIsLooping&&!p._scenarioPlayer?._textPlayer?.playing){p._currentVoice?.stop?.();p._currentVoiceIsLooping=false;}else{sound.resumeSeAndVoice();}}catch{}try{window.dispatchEvent(new CustomEvent('scenario-pause',{detail:{paused:false}}));}catch{}};
   const fatal=p._handleFatalError.bind(p);p._handleFatalError=(message,error,context)=>{fatal(message,error,context);fail(error||message)};
   p.on('end',()=>{
    ended=true;p._schedule.cancelAll();p._detachVoiceEndListener();p._detachCurrentVoiceEndHandler();sound.removeAll();stage.stopLipAnimations();
+   try{window.dispatchEvent(new CustomEvent('scenario-end'));}catch{}
    status('本篇剧情播放完毕。');
    $('#loading').style.display='none';
   });
@@ -476,6 +478,7 @@
   player._trackManager.resetStopTrack();
   player._changeToFree();
   player._scenarioPlayer.setTextControl('cm');
+  try{window.dispatchEvent(new CustomEvent('scenario-jump',{detail:{index:targetIndex}}));}catch{}
   player._playTrack(tracks[targetIndex]);
   return true;
  }

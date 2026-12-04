@@ -392,6 +392,37 @@
       dockButtons.set(mod.page, a);
     }
 
+    const DOCK_BADGE_MAP = {
+      'guide.html': 'stories',
+      'card-gallery.html': 'cards',
+      'model-picker.html': 'models'
+    };
+    const syncDockNewBadges = () => {
+      const nb = window.ShinyNewBadges;
+      if (!nb) return;
+      for (const [pg, kind] of Object.entries(DOCK_BADGE_MAP)) {
+        const btn = dockButtons.get(pg);
+        if (!btn) continue;
+        const n = nb.count(kind);
+        let badge = btn.querySelector('.dock-new-badge');
+        if (n > 0) {
+          if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'dock-new-badge';
+            btn.appendChild(badge);
+          }
+          badge.textContent = n > 99 ? '99+' : String(n);
+          badge.title = `有 ${n} 项新增内容`;
+        } else if (badge) {
+          badge.remove();
+        }
+      }
+    };
+    if (window.ShinyNewBadges) {
+      window.ShinyNewBadges.ready.then(syncDockNewBadges);
+      window.ShinyNewBadges.onChange(syncDockNewBadges);
+    }
+
     elBrand.addEventListener('click', (e) => {
       e.preventDefault();
       navigate('index.html');

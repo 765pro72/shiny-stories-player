@@ -76,21 +76,50 @@
     return count('stories') + count('cards') + count('models');
   }
 
-  function notify() {
+  function ids(kind) {
+    if (!KINDS.includes(kind)) return new Set();
+    const out = new Set();
+    for (const id of manifest[kind]) if (!seen[kind].has(id)) out.add(id);
+    for (const id of detected[kind]) if (!seen[kind].has(id)) out.add(id);
+    return out;
+  }
+
+  function reloadFromStorage() {
+    const nextSeen = readBucket(SEEN_KEY);
+    const nextDetected = readBucket(DETECTED_KEY);
+    for (const k of KINDS) {
+      seen[k] = nextSeen[k];
+      detected[k] = nextDetected[k];
+    }
+    notify(true);
+  }
+
+  function notify(fromExternal = false) {
     for (const fn of listeners) {
       try { fn(); } catch {}
     }
+    const detail = {
+      stories: count('stories'),
+      cards: count('cards'),
+      models: count('models'),
+      total: totalCount()
+    };
     try {
-      window.dispatchEvent(new CustomEvent('shiny-new-badges-changed', {
-        detail: {
-          stories: count('stories'),
-          cards: count('cards'),
-          models: count('models'),
-          total: totalCount()
-        }
-      }));
+      window.dispatchEvent(new CustomEvent('shiny-new-badges-changed', { detail }));
     } catch {}
+    if (!fromExternal && window.parent && window.parent !== window) {
+      try {
+        window.parent.postMessage({ type: 'shiny-new-badges-changed', detail }, location.origin);
+      } catch {}
+    }
   }
+
+  window.addEventListener('storage', (e) => {
+    if (e.key === SEEN_KEY || e.key === DETECTED_KEY) reloadFromStorage();
+  });
+  window.addEventListener('message', (e) => {
+    if (e.origin === location.origin && e.data?.type === 'shiny-new-badges-changed') reloadFromStorage();
+  });
 
   function reconcile(kind, allIds) {
     if (!KINDS.includes(kind) || !Array.isArray(allIds) || !allIds.length) return;
@@ -191,6 +220,7 @@
     ready,
     reconcile,
     isNew,
+    ids,
     count,
     totalCount,
     markSeen,

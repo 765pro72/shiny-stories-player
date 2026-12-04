@@ -1069,11 +1069,11 @@
             }
           }
         }
-        afUrSpineList = list;
+        if (list.length) afUrSpineList = list;
       } catch {
-        afUrSpineList = [];
+        afUrSpineList = null;
       }
-      return afUrSpineList;
+      return afUrSpineList || [];
     };
     const ensurePixiSpine = async () => {
       if (window.PIXI?.spine?.Spine) return true;
@@ -1106,9 +1106,13 @@
           <div class="ph-af-stage-lyric-zh" id="phAfStageLyricZh"></div>
         </div>
         <header class="ph-af-top">
-          <div>
+          <div class="ph-af-clock-stack">
             <div class="ph-af-clock" id="phAfClock">00:00</div>
-            <div class="ph-af-date" id="phAfDate">283 PRODUCTION · AMBIENT ART FRAME</div>
+            <div class="ph-af-meta-row">
+              <span class="ph-af-date" id="phAfDate">283 PRODUCTION · AMBIENT ART FRAME</span>
+              <span class="ph-af-weather-now" id="phAfWeatherNow" hidden></span>
+            </div>
+            <div class="ph-af-forecast" id="phAfForecast" hidden></div>
           </div>
           <div class="ph-af-actions">
             <div class="ph-af-more-wrap">
@@ -1381,7 +1385,7 @@
 
       document.getElementById('phAfExitBtn')?.addEventListener('click', closeAmbientFrame);
       document.getElementById('phAfNextArtBtn')?.addEventListener('click', () => {
-        cycleArt();
+        ambientEl._cycleArt?.(false);
         closeMoreMenu();
       });
       document.getElementById('phAfPlayBtn')?.addEventListener('click', e => { e.stopPropagation(); doTogglePlay(); });
@@ -1453,29 +1457,35 @@
       });
     }
 
-    let afBgMode = localStorage.getItem('shiny.afBgMode') || (localStorage.getItem('shiny.afVideoMode') === '1' ? 'video' : 'art');
-    if (!['art', 'video', 'ur_spine'].includes(afBgMode)) afBgMode = 'art';
-    let afShowLyrics = localStorage.getItem('shiny.afShowLyrics') === '1';
-    let afKeepLyricsInZen = localStorage.getItem('shiny.afKeepLyricsInZen') === '1';
+    let initMode = localStorage.getItem('shiny.afBgMode') || (localStorage.getItem('shiny.afVideoMode') === '1' ? 'video' : 'art');
+    if (!['art', 'video', 'ur_spine'].includes(initMode)) initMode = 'art';
+    const afState = (ambientEl._state = ambientEl._state || {});
+    afState.bgMode = initMode;
+    afState.showLyrics = localStorage.getItem('shiny.afShowLyrics') === '1';
+    afState.keepLyricsInZen = localStorage.getItem('shiny.afKeepLyricsInZen') === '1';
+    afState.loadingUr = false;
     const syncAmbientPrefs = () => {
+      const mode = ambientEl._state.bgMode;
+      const showLyrics = ambientEl._state.showLyrics;
+      const keepLyricsInZen = ambientEl._state.keepLyricsInZen;
       const vBtn = document.getElementById('phAfVideoModeBtn');
       const nBtn = document.getElementById('phAfNextArtBtn');
       const lBtn = document.getElementById('phAfStageLyricsBtn');
       const kBtn = document.getElementById('phAfKeepLyricsBtn');
       const lBox = document.getElementById('phAfStageLyrics');
       if (vBtn) {
-        vBtn.textContent = afBgMode === 'video' ? '🎬 背景: 动态视频' : afBgMode === 'ur_spine' ? '✨ 背景: UR插画' : '🖼 背景: 静态画作';
+        vBtn.textContent = mode === 'video' ? '🎬 背景: 动态视频' : mode === 'ur_spine' ? '✨ 背景: UR插画' : '🖼 背景: 静态画作';
       }
       if (nBtn) {
-        nBtn.textContent = afBgMode === 'video' ? '🎬 换视频' : afBgMode === 'ur_spine' ? '✨ 换插画' : '🖼 换画作';
+        nBtn.textContent = mode === 'video' ? '🎬 换视频' : mode === 'ur_spine' ? '✨ 换插画' : '🖼 换画作';
       }
-      if (lBtn) lBtn.textContent = afShowLyrics ? '🎵 屏幕歌词: 开' : '🎵 屏幕歌词: 关';
+      if (lBtn) lBtn.textContent = showLyrics ? '🎵 屏幕歌词: 开' : '🎵 屏幕歌词: 关';
       if (kBtn) {
-        kBtn.hidden = !afShowLyrics;
-        kBtn.textContent = afKeepLyricsInZen ? '📌 UI消失保留歌词: 开' : '📌 UI消失保留歌词: 关';
+        kBtn.hidden = !showLyrics;
+        kBtn.textContent = keepLyricsInZen ? '📌 UI消失保留歌词: 开' : '📌 UI消失保留歌词: 关';
       }
-      if (lBox) lBox.hidden = !afShowLyrics;
-      ambientEl?.classList.toggle('keep-lyrics-zen', afShowLyrics && afKeepLyricsInZen);
+      if (lBox) lBox.hidden = !showLyrics;
+      ambientEl?.classList.toggle('keep-lyrics-zen', showLyrics && keepLyricsInZen);
     };
     const cleanupAmbientVideos = (keepEl = null) => {
       ambientEl?.querySelectorAll('.ph-af-video-bg').forEach(v => {
@@ -1496,36 +1506,40 @@
     if (vModeBtn && !vModeBtn._bound) {
       vModeBtn._bound = true;
       vModeBtn.addEventListener('click', async () => {
+        const st = ambientEl._state;
         const order = ['art', 'video', 'ur_spine'];
-        afBgMode = order[(order.indexOf(afBgMode) + 1) % order.length];
-        if (afBgMode === 'video') {
+        st.bgMode = order[(order.indexOf(st.bgMode) + 1) % order.length];
+        if (st.bgMode === 'video') {
           vModeBtn.textContent = '🎬 动态视频: 加载中…';
           const list = await ensureVideoList();
-          if (!list.length) afBgMode = 'ur_spine';
+          if (!list.length) st.bgMode = 'ur_spine';
         }
-        if (afBgMode === 'ur_spine') {
+        if (st.bgMode === 'ur_spine') {
           vModeBtn.textContent = '✨ UR插画: 加载中…';
           const [list, ok] = await Promise.all([ensureUrSpineList(), ensurePixiSpine()]);
-          if (!list.length || !ok) afBgMode = 'art';
+          if (!list.length || !ok) st.bgMode = 'art';
         }
-        try { localStorage.setItem('shiny.afBgMode', afBgMode); } catch {}
+        st.loadingUr = false;
+        try { localStorage.setItem('shiny.afBgMode', st.bgMode); } catch {}
         syncAmbientPrefs();
-        cycleArt();
+        ambientEl._cycleArt?.(false);
       });
     }
     if (sLyricsBtn && !sLyricsBtn._bound) {
       sLyricsBtn._bound = true;
       sLyricsBtn.addEventListener('click', () => {
-        afShowLyrics = !afShowLyrics;
-        try { localStorage.setItem('shiny.afShowLyrics', afShowLyrics ? '1' : '0'); } catch {}
+        const st = ambientEl._state;
+        st.showLyrics = !st.showLyrics;
+        try { localStorage.setItem('shiny.afShowLyrics', st.showLyrics ? '1' : '0'); } catch {}
         syncAmbientPrefs();
       });
     }
     if (kLyricsBtn && !kLyricsBtn._bound) {
       kLyricsBtn._bound = true;
       kLyricsBtn.addEventListener('click', () => {
-        afKeepLyricsInZen = !afKeepLyricsInZen;
-        try { localStorage.setItem('shiny.afKeepLyricsInZen', afKeepLyricsInZen ? '1' : '0'); } catch {}
+        const st = ambientEl._state;
+        st.keepLyricsInZen = !st.keepLyricsInZen;
+        try { localStorage.setItem('shiny.afKeepLyricsInZen', st.keepLyricsInZen ? '1' : '0'); } catch {}
         syncAmbientPrefs();
       });
     }
@@ -1538,14 +1552,20 @@
       return src[Math.floor(Math.random() * src.length)];
     };
 
-    const cycleArt = async () => {
+    const cycleArt = async (fromTimer = false, urRetry = false) => {
       const cap = document.getElementById('phAfCardName');
       const jumpBtn = document.getElementById('phAfJumpStoryBtn');
+      const mode = ambientEl._state.bgMode;
+      if (mode === 'ur_spine' && fromTimer && ambientEl._state.loadingUr) return;
       const token = (cycleArt._token = (cycleArt._token || 0) + 1);
-      if (afBgMode === 'ur_spine') {
+      if (mode === 'ur_spine') {
         cleanupAmbientVideos();
+        ambientEl._state.loadingUr = true;
         const [list, ok] = await Promise.all([ensureUrSpineList(), ensurePixiSpine()]);
-        if (token !== cycleArt._token || !ambientEl || ambientEl.hidden) return;
+        if (token !== cycleArt._token || !ambientEl || ambientEl.hidden || ambientEl._state.bgMode !== 'ur_spine') {
+          ambientEl._state.loadingUr = false;
+          return;
+        }
         if (list.length && ok) {
           currentArtPick = pickDistinct(list);
           const pick = currentArtPick;
@@ -1557,13 +1577,43 @@
           if (anchor) anchor.after(host);
           else ambientEl.prepend(host);
           const loader = new window.PIXI.Loader();
-          loader.add('af_sp_' + token, pick.url).load((l, res) => {
-            if (token !== cycleArt._token || !host.isConnected || ambientEl.hidden) {
+          let settled = false;
+          const safetyTimer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            ambientEl._state.loadingUr = false;
+            try { loader.destroy(); } catch {}
+            try { host.remove(); } catch {}
+          }, 20000);
+          const handleFailure = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(safetyTimer);
+            ambientEl._state.loadingUr = false;
+            try { loader.destroy(); } catch {}
+            try { host.remove(); } catch {}
+            if (!urRetry && token === cycleArt._token && !ambientEl.hidden && ambientEl._state.bgMode === 'ur_spine') {
+              cycleArt(false, true);
+            }
+          };
+          loader.onError.add(handleFailure);
+          loader.add('af_sp_' + token, pick.url, { timeout: 18000 }).load((l, res) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(safetyTimer);
+            ambientEl._state.loadingUr = false;
+            if (token !== cycleArt._token || !host.isConnected || ambientEl.hidden || ambientEl._state.bgMode !== 'ur_spine') {
+              try { loader.destroy(); } catch {}
               try { host.remove(); } catch {}
               return;
             }
             const data = res['af_sp_' + token]?.spineData;
-            if (!data) { try { host.remove(); } catch {} return; }
+            if (!data) {
+              try { loader.destroy(); } catch {}
+              try { host.remove(); } catch {}
+              if (!urRetry) cycleArt(false, true);
+              return;
+            }
             const isLt = document.documentElement.dataset.joytrans === '1' || document.documentElement.dataset.android === '1';
             const app = new window.PIXI.Application({ width: 1136, height: 640, backgroundAlpha: 0, antialias: !isLt, resolution: isLt ? 1.25 : Math.min(2, window.devicePixelRatio || 1.5), autoDensity: true });
             if (isLt) app.ticker.maxFPS = 30;
@@ -1598,7 +1648,10 @@
               host.classList.add('is-ready');
               if (bg) bg.style.opacity = '0';
             }));
-            setTimeout(() => cleanupAmbientSpines(host), 1450);
+            setTimeout(() => {
+              cleanupAmbientSpines(host);
+              try { loader.destroy(); } catch {}
+            }, 1450);
           });
           if (cap) {
             cap.style.transition = 'opacity 0.35s ease';
@@ -1607,10 +1660,12 @@
             setTimeout(() => { cap.textContent = label; cap.style.opacity = '1'; }, 350);
           }
           if (jumpBtn) jumpBtn.hidden = !pick.storyKey;
-          return;
+        } else {
+          ambientEl._state.loadingUr = false;
         }
+        return;
       }
-      if (afBgMode === 'video') {
+      if (mode === 'video') {
         cleanupAmbientSpines();
         const list = await ensureVideoList();
         if (token !== cycleArt._token || !ambientEl || ambientEl.hidden) return;
@@ -1704,6 +1759,52 @@
       if (jumpBtn) jumpBtn.hidden = !currentArtPick.storyKey;
     };
 
+    const weatherIconAndLabel = (code) => {
+      const c = Number(code);
+      if (c === 0) return ['☀', '晴'];
+      if (c === 1 || c === 2) return ['🌤', '少云'];
+      if (c === 3) return ['⛅', '多云'];
+      if (c === 45 || c === 48) return ['🌫', '雾'];
+      if (c >= 51 && c <= 57) return ['🌦', '小雨'];
+      if (c >= 61 && c <= 67) return ['🌧', '雨'];
+      if (c >= 71 && c <= 77) return ['🌨', '雪'];
+      if (c >= 80 && c <= 82) return ['🌧', '阵雨'];
+      if (c >= 85 && c <= 86) return ['🌨', '阵雪'];
+      if (c >= 95) return ['⛈', '雷阵雨'];
+      return ['☁', '阴'];
+    };
+
+    const loadAmbientWeather = async () => {
+      const nowEl = document.getElementById('phAfWeatherNow');
+      const fcEl = document.getElementById('phAfForecast');
+      if (!nowEl || !fcEl) return;
+      try {
+        const savedCity = (() => { try { return (localStorage.getItem('shiny.weatherCity') || '').trim(); } catch { return ''; } })();
+        const url = savedCity ? `/api/weather?city=${encodeURIComponent(savedCity)}` : '/api/weather';
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) return;
+        const w = await res.json();
+        if (!w || !w.ok) return;
+        const [icon, desc] = weatherIconAndLabel(w.weatherCode);
+        const cityStr = w.city ? `${w.city} ` : '';
+        nowEl.textContent = `· ${cityStr}${icon} ${desc} ${w.temp}°C`;
+        nowEl.hidden = false;
+        const fc = Array.isArray(w.forecast) ? w.forecast : [];
+        if (fc.length) {
+          const dayNames = ['今天', '明天', '后天'];
+          fcEl.textContent = fc.slice(0, 3).map((d, idx) => {
+            const [di] = weatherIconAndLabel(d.weatherCode);
+            const lbl = dayNames[idx] || (d.date ? d.date.slice(5) : '');
+            return `${lbl} ${di} ${d.tempMin}°/${d.tempMax}°`;
+          }).join('  ·  ');
+          fcEl.hidden = false;
+        } else {
+          fcEl.hidden = true;
+        }
+      } catch {}
+    };
+
+    const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
     const tick = () => {
       const now = new Date();
       const hh = String(now.getHours()).padStart(2, '0');
@@ -1711,7 +1812,7 @@
       const cl = document.getElementById('phAfClock');
       const dt = document.getElementById('phAfDate');
       if (cl) cl.textContent = `${hh}:${mm}`;
-      if (dt) dt.textContent = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日`;
+      if (dt) dt.textContent = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 ${weekdays[now.getDay()]}`;
       if (ambientEl._syncIslandState) {
         ambientEl._syncIslandState(window.__shinyGetMusicState?.() || {});
       }
@@ -1724,19 +1825,29 @@
       } catch {}
     };
 
+    ambientEl._cycleArt = cycleArt;
     ambientEl.hidden = false;
     document.body.classList.add('is-ambient-open');
     syncHomeFrameLock();
     document.getElementById('phAfVinylCard')?.classList.remove('is-expanded');
     document.getElementById('phAfVinylCard')?.setAttribute('aria-expanded', 'false');
     try { ambientEl.focus({ preventScroll: true }); } catch {}
-    cycleArt();
+    cycleArt(false);
     tick();
+    loadAmbientWeather();
     clearInterval(ambientTimer);
+    let weatherCounter = 0;
     ambientTimer = setInterval(() => {
       tick();
-      cycleArt();
+      cycleArt(true);
+      if (++weatherCounter % 107 === 0) loadAmbientWeather();
     }, 14000);
+    if (!ambientEl._weatherMsgBound) {
+      ambientEl._weatherMsgBound = true;
+      window.addEventListener('message', (ev) => {
+        if (ev.origin === location.origin && ev.data?.type === 'shiny-weather-city-changed') loadAmbientWeather();
+      });
+    }
   }
 
   function closeAmbientFrame() {

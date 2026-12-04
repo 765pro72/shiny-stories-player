@@ -1,0 +1,236 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Step-Anchored Bilibili Danmaku Layer for ShinyScenarioViewer
+   - JoyTrans / Mobile / Tablet optimized: ZERO backdrop-filter, ZERO Canvas
+   - Fixed DOM pool with pure GPU translate3d keyframes
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+#danmakuStage {
+  position: fixed;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 45;
+  contain: layout style paint;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.dm-item {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  font-family: var(--interface-font-family, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif);
+  font-weight: 700;
+  line-height: 1.25;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92), 0 0 4px rgba(0, 0, 0, 0.75);
+  will-change: transform;
+  pointer-events: none;
+}
+
+.dm-item.is-scroll {
+  animation-name: dmScroll;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.dm-item.is-static {
+  left: 50%;
+  animation-name: dmStatic;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+#danmakuStage.dm-paused .dm-item {
+  animation-play-state: paused !important;
+}
+
+@keyframes dmScroll {
+  from { transform: translate3d(var(--dm-start-x, 100vw), 0, 0); }
+  to   { transform: translate3d(var(--dm-end-x, -100%), 0, 0); }
+}
+
+@keyframes dmStatic {
+  0%   { opacity: 0; transform: translate3d(-50%, 0, 0) scale(0.96); }
+  8%   { opacity: 1; transform: translate3d(-50%, 0, 0) scale(1); }
+  90%  { opacity: 1; transform: translate3d(-50%, 0, 0) scale(1); }
+  100% { opacity: 0; transform: translate3d(-50%, 0, 0) scale(1); }
+}
+
+.dm-standalone-trigger {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  right: calc(env(safe-area-inset-right, 0px) + 14px);
+  z-index: 62;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid rgba(230, 194, 122, 0.34);
+  background: rgba(16, 15, 22, 0.86);
+  color: #f5f1e8;
+  font: 600 12.5px/1 var(--interface-font-family, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+body.in-iframe .dm-standalone-trigger {
+  display: none !important;
+}
+
+.dm-toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.dm-count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(236, 72, 153, 0.22);
+  color: #ec4899;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.dm-panel-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 960;
+  background: rgba(6, 9, 18, 0.56);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.dm-panel-backdrop[hidden] {
+  display: none !important;
+}
+.dm-panel {
+  width: min(390px, 92vw);
+  max-height: 86vh;
+  overflow-y: auto;
+  background: #101625;
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 18px;
+  padding: 16px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.6);
+  font-family: var(--interface-font-family, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif);
+  font-size: 13px;
+}
+.dm-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.dm-panel-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 750;
+}
+.dm-close-btn {
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  border-radius: 999px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+.dm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+}
+.dm-row label {
+  color: #cbd5e1;
+  font-weight: 600;
+}
+.dm-row select,
+.dm-row input[type="text"],
+.dm-row input[type="range"] {
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 8px;
+  padding: 5px 8px;
+  font: inherit;
+}
+.dm-btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dm-chip-btn {
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(255, 255, 255, 0.07);
+  color: #e2e8f0;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.dm-chip-btn.is-active {
+  background: #ec4899;
+  border-color: #ec4899;
+  color: #fff;
+}
+.dm-sources {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+  line-height: 1.5;
+  color: #94a3b8;
+}
+.dm-sources a {
+  color: #7dd3fc;
+  text-decoration: none;
+}
+.dm-import-box {
+  margin-top: 10px;
+  display: flex;
+  gap: 6px;
+}
+.dm-import-box input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font: inherit;
+}
+.dm-import-box button {
+  border: none;
+  border-radius: 8px;
+  background: #ec4899;
+  color: #fff;
+  padding: 7px 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.dm-status {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #93c5fd;
+  min-height: 16px;
+}
+
+@media (pointer: coarse) {
+  .dm-chip-btn, .dm-close-btn, .dm-import-box button, .dm-standalone-trigger {
+    min-height: 44px;
+  }
+}
