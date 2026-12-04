@@ -433,19 +433,28 @@
    for(const ch of chars.values()){
     player._characterStage.control({...ch,effect:null});
    }
+   const sc=player._soundController;
    const targetBgm=tracks[targetIndex]?.bgm;
+   const restoreCurBgm=()=>{
+    const cur=sc?._currentBgm;
+    if(!cur||typeof cur.then==='function')return;
+    try{if(typeof gsap!=='undefined')gsap.killTweensOf(cur);}catch{}
+    try{if(typeof TweenMax!=='undefined')TweenMax.killTweensOf(cur);}catch{}
+    try{sc._setVolume(cur,sc._getVolume(sc._currentBgmSound,1)*sc._bgmVolume);}catch{}
+    try{if(cur.paused===true)sc._resume(cur);}catch{}
+   };
    if(targetBgm===undefined){
-    if(lastBgm&&!player._soundController?._soundDisabled){
-     if(player._soundController._currentBgmUrl===lastBgm&&player._soundController._currentBgm){
-      try{player._soundController._currentBgm.paused=false;}catch{}
+    if(lastBgm&&!sc?._soundDisabled){
+     if(sc._currentBgmUrl===lastBgm&&(sc._currentBgm||sc._currentBgmSound)){
+      restoreCurBgm();
      }else{
-      player._soundController.control('bgm',lastBgm,0);
+      sc.control('bgm',lastBgm,0);
      }
-    }else if(!lastBgm&&player._soundController?._currentBgm){
-     player._soundController.control('bgm','off',0);
+    }else if(!lastBgm&&(sc?._currentBgm||sc?._currentBgmSound)){
+     sc.control('bgm','off',0);
     }
-   }else if(targetBgm&&targetBgm===player._soundController?._currentBgmUrl&&player._soundController?._currentBgm){
-    try{player._soundController._currentBgm.paused=false;}catch{}
+   }else if(targetBgm&&targetBgm===sc?._currentBgmUrl&&(sc?._currentBgm||sc?._currentBgmSound)){
+    restoreCurBgm();
    }
    if(lastTextFrame&&!tracks[targetIndex]?.textFrame){
     player._scenarioPlayer.controlFrame(lastTextFrame);

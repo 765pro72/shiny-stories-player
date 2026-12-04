@@ -398,6 +398,44 @@ async function main() {
     replayMode: repRes.sources[0].branchMode,
     multiPageSources: mpRes.sources.length
   });
+
+  // 5. Corrupt unsplit detection & single-P multi-episode refresh guard
+  assert.strictEqual(
+    biliDanmaku.isCorruptUnsplitPayload({ sources: [{ ratio: 0.2, confidence: 'low' }], items: [] }),
+    true,
+    'isCorruptUnsplitPayload should flag low-ratio unsplit source'
+  );
+  assert.strictEqual(
+    biliDanmaku.isCorruptUnsplitPayload({ sources: [{ ratio: 0.993, confidence: 'high' }], items: [] }),
+    false,
+    'isCorruptUnsplitPayload should not flag healthy source'
+  );
+  const tmpGuardDir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'shiny-dm-guard-'));
+  try {
+    const guardKey = 'produce_events/202000402.json';
+    const healthyItems = [{ step: 5, delayMs: 0, text: 'HEALTHY_2KOME', color: '#FFFFFF', mode: 1 }];
+    biliDanmaku.writeStoryDanmaku(guardKey, tmpGuardDir, {
+      version: 1,
+      key: guardKey,
+      updatedAt: new Date().toISOString(),
+      sources: [{ bvid: 'BV1Ut4y117XJ', cid: 198479561, page: 1, duration: 1329, splitEpisodes: 5, ratio: 0.99, confidence: 'high', count: 1 }],
+      items: healthyItems
+    });
+    const guardRes = await biliDanmaku.refreshStoryDanmaku({
+      key: guardKey,
+      catalog: [], // missing catalog -> must NOT fall back to unsplit 1329s alignment
+      cacheRoots: [cacheDir],
+      danmakuRoots: [],
+      sourceMapFiles: [],
+      userDanmakuDir: tmpGuardDir,
+      force: true
+    });
+    assert.strictEqual(guardRes.payload.items.length, 1, 'refreshStoryDanmaku without catalog must not corrupt single-P multi-ep story');
+    assert.strictEqual(guardRes.payload.items[0].text, 'HEALTHY_2KOME');
+    console.log('PASS isCorruptUnsplitPayload & single-P multi-episode refresh guard');
+  } finally {
+    try { fs.rmSync(tmpGuardDir, { recursive: true, force: true }); } catch {}
+  }
 }
 
 main().catch(e => { console.error(e); process.exit(1); });

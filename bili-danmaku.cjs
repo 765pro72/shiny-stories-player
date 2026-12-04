@@ -676,8 +676,17 @@ function writeRefreshState(dir, state) {
   } catch {}
 }
 
+function isCorruptUnsplitPayload(payload) {
+  return Boolean(
+    payload?.sources?.some(
+      s => Number(s.ratio) > 0 && Number(s.ratio) < 0.65 && s.confidence === 'low'
+    )
+  );
+}
+
 async function refreshStoryDanmaku({
   key,
+  catalog = [],
   cacheRoots = [],
   danmakuRoots = [],
   sourceMapFiles = [],
@@ -697,22 +706,39 @@ async function refreshStoryDanmaku({
   }
   if (!srcCandidates.size) return { updated: false, noSources: true, payload: existing };
 
+  const wasCorrupt = isCorruptUnsplitPayload(existing);
+  const effectiveForce = force || wasCorrupt;
+
   const state = readRefreshState(userDanmakuDir);
   const lastAt = Number(state[key] || 0);
-  if (!force && lastAt && (Date.now() - lastAt) < cooldownMs) {
+  if (!effectiveForce && lastAt && (Date.now() - lastAt) < cooldownMs) {
     return { updated: false, throttled: true, payload: existing };
   }
 
-  let script = loadLocalScript(key, cacheRoots);
-  if (!script && typeof fetchScript === 'function') {
-    script = await fetchScript(key);
-  }
+  const getScript = async (k) => {
+    let sc = loadLocalScript(k, cacheRoots);
+    if (!sc && typeof fetchScript === 'function') {
+      try { sc = await fetchScript(k); } catch {}
+    }
+    return sc;
+  };
+
+  const script = await getScript(key);
   if (!Array.isArray(script) || !script.length) {
     return { updated: false, missingScript: true, payload: existing };
   }
 
+  const singleTl = buildAutoPlayTimeline(script, cacheRoots);
   const beforeCount = existing?.items?.length || 0;
-  let merged = existing;
+  let merged = (wasCorrupt || (effectiveForce && srcCandidates.size === 1)) ? null : existing;
+  const userMapFile = userDanmakuDir ? path.join(userDanmakuDir, 'source-map.json') : '';
+  let curUserMap = null;
+  const ensureUserMap = () => {
+    if (!curUserMap && userMapFile) curUserMap = readSourceMap([userMapFile]);
+    return curUserMap;
+  };
+  let userMapDirty = false;
+
   for (const src of srcCandidates.values()) {
     let cid = src.cid;
     let duration = src.duration;
@@ -729,39 +755,79 @@ async function refreshStoryDanmaku({
       part = pg.part || part;
     }
     const xml = await fetchBiliDanmakuXml(cid);
-    const aligned = alignDanmakuForStory({
-      key,
-      script,
-      cacheRoots,
-      bvid: src.bvid,
-      cid,
-      page: pageNum,
-      title,
-      part,
-      duration,
-      xml,
-      branchMode: src.branchMode || 'auto'
-    });
+    const singleRatio = duration > 0 ? (singleTl.totalSec / duration) : 1;
+    const isMultiEpSingleP = (pageNum === 1) && (Number(src.splitEpisodes) > 1 || singleRatio < 0.72);
+
+    let aligned = null;
+    if (isMultiEpSingleP) {
+      const storyMeta = (catalog || []).find(c => c.key === key) || null;
+      if (storyMeta) {
+        const concat = await selectBestSinglePConcat({
+          key, storyMeta, catalog, script, getScript, cacheRoots, bvid: src.bvid, cid, page: 1, title, part, duration, xml
+        });
+        if (concat && concat.confidence !== 'low' && concat.byKey.has(key)) {
+          aligned = concat.byKey.get(key);
+          for (const [epKey, epPayload] of concat.byKey.entries()) {
+            state[epKey] = Date.now();
+            if (epKey === key) continue;
+            const epExisting = readStoryDanmaku(epKey, [userDanmakuDir, ...danmakuRoots]);
+            const epCorrupt = isCorruptUnsplitPayload(epExisting);
+            const epMerged = (epExisting && !epCorrupt) ? mergeDanmakuPayloads(epExisting, epPayload) : epPayload;
+            if (userDanmakuDir && (epCorrupt || !epExisting || (epMerged?.items?.length || 0) > (epExisting?.items?.length || 0))) {
+              writeStoryDanmaku(epKey, userDanmakuDir, epMerged);
+            }
+            if (userMapFile) {
+              const mapObj = ensureUserMap();
+              const prevArr = mapObj[epKey] || [];
+              const dedup = new Map(prevArr.map(s => [`${s.bvid}:${s.cid || s.page || 1}`, s]));
+              dedup.set(`${src.bvid}:${cid}`, { bvid: src.bvid, cid, page: 1, title, part, duration, splitEpisodes: concat.byKey.size });
+              mapObj[epKey] = [...dedup.values()];
+              userMapDirty = true;
+            }
+          }
+        }
+      }
+      if (!aligned) continue;
+    } else {
+      aligned = alignDanmakuForStory({
+        key,
+        script,
+        cacheRoots,
+        bvid: src.bvid,
+        cid,
+        page: pageNum,
+        title,
+        part,
+        duration,
+        xml,
+        branchMode: src.branchMode || 'auto'
+      });
+    }
     merged = merged ? mergeDanmakuPayloads(merged, aligned) : aligned;
   }
 
   state[key] = Date.now();
   writeRefreshState(userDanmakuDir, state);
+  if (userMapDirty && userMapFile && curUserMap) {
+    writeSourceMap(userMapFile, curUserMap);
+  }
 
   const afterCount = merged?.items?.length || 0;
-  if (merged && userDanmakuDir && (afterCount > beforeCount || !existing)) {
+  if (merged && userDanmakuDir && (wasCorrupt || force || afterCount > beforeCount || !existing)) {
     writeStoryDanmaku(key, userDanmakuDir, merged);
   }
   return {
-    updated: true,
+    updated: Boolean(merged),
+    healed: wasCorrupt && Boolean(merged),
     added: Math.max(0, afterCount - beforeCount),
     total: afterCount,
-    payload: merged
+    payload: merged || existing
   };
 }
 
 async function refreshBatchDanmaku({
   userDanmakuDir,
+  catalog = [],
   danmakuRoots = [],
   sourceMapFiles = [],
   cacheRoots = [],
@@ -785,6 +851,7 @@ async function refreshBatchDanmaku({
     try {
       const r = await refreshStoryDanmaku({
         key: item.key,
+        catalog,
         cacheRoots,
         danmakuRoots,
         sourceMapFiles,
@@ -1404,7 +1471,8 @@ async function selectStoryDanmakuSource({
       title: view.title || '',
       part: pg.part || '',
       duration: pg.duration,
-      branchMode: aligned?.sources?.[0]?.branchMode || branchMode
+      branchMode: aligned?.sources?.[0]?.branchMode || branchMode,
+      ...(Number(aligned?.sources?.[0]?.splitEpisodes) > 1 ? { splitEpisodes: Number(aligned.sources[0].splitEpisodes) } : {})
     }];
   }
 
@@ -1532,11 +1600,21 @@ async function resolveAndAlignStoryDanmaku({
 
   const userMapFile = userDanmakuDir ? path.join(userDanmakuDir, 'source-map.json') : '';
   const curUserMap = userMapFile ? readSourceMap([userMapFile]) : {};
-  const recordSource = (k, pg, pageNum) => {
+  const recordSource = (k, pg, pageNum, extra = {}) => {
     if (!userMapFile) return;
     const prevArr = curUserMap[k] || [];
     const dedup = new Map(prevArr.map(s => [`${s.bvid}:${s.cid || s.page || 1}`, s]));
-    dedup.set(`${candidateBv}:${pg.cid}`, { bvid: candidateBv, cid: pg.cid, page: pageNum, title: view.title || '', part: pg.part || '', duration: pg.duration });
+    const rec = {
+      bvid: candidateBv,
+      cid: pg.cid,
+      page: pageNum,
+      title: view.title || '',
+      part: pg.part || '',
+      duration: pg.duration
+    };
+    if (Number(extra.splitEpisodes) > 1) rec.splitEpisodes = Number(extra.splitEpisodes);
+    if (extra.branchMode || pg.branchMode) rec.branchMode = extra.branchMode || pg.branchMode;
+    dedup.set(`${candidateBv}:${pg.cid}`, rec);
     curUserMap[k] = [...dedup.values()];
   };
 
@@ -1620,15 +1698,19 @@ async function resolveAndAlignStoryDanmaku({
 
   if (concat && concat.confidence !== 'low') {
     let myMerged = existing;
+    const nowTs = Date.now();
     for (const [epKey, payload] of concat.byKey.entries()) {
       const epExisting = epKey === key ? existing : readStoryDanmaku(epKey, [userDanmakuDir, ...danmakuRoots]);
-      const epMerged = epExisting ? mergeDanmakuPayloads(epExisting, payload) : payload;
+      const epCorrupt = isCorruptUnsplitPayload(epExisting);
+      const epMerged = (epExisting && !epCorrupt) ? mergeDanmakuPayloads(epExisting, payload) : payload;
+      state[epKey] = nowTs;
       if (userDanmakuDir) {
         writeStoryDanmaku(epKey, userDanmakuDir, epMerged);
-        recordSource(epKey, pg, 1);
+        recordSource(epKey, pg, 1, { splitEpisodes: concat.byKey.size });
       }
       if (epKey === key) myMerged = epMerged;
     }
+    writeRefreshState(userDanmakuDir, state);
     if (userMapFile) writeSourceMap(userMapFile, curUserMap);
     return {
       resolved: true,
@@ -1674,5 +1756,6 @@ module.exports = {
   writeSourceMap,
   refreshStoryDanmaku,
   refreshBatchDanmaku,
-  resolveAndAlignStoryDanmaku
+  resolveAndAlignStoryDanmaku,
+  isCorruptUnsplitPayload
 };

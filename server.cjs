@@ -139,17 +139,23 @@ if(p==='/api/danmaku'){
   const dmRoots=[path.join(dataRoot(),'danmaku'),path.join(base,'data','danmaku')];
   const srcMapFiles=[path.join(userDmDir,'source-map.json'),path.join(dataRoot(),'danmaku-source-map.json'),path.join(base,'data','danmaku-source-map.json')];
   const cacheList=[cacheRoot,path.join(base,'cache'),options.legacyCacheRoot].filter(Boolean);
-  const existing=biliDanmaku.readStoryDanmaku(key,[userDmDir,...dmRoots]);
+  let existing=biliDanmaku.readStoryDanmaku(key,[userDmDir,...dmRoots]);
   const srcMap=biliDanmaku.readSourceMap(srcMapFiles);
   const hasKnownSources=Boolean((existing?.sources?.length)||(srcMap[key]?.length));
   const canRefresh=process.env.SHINY_OFFLINE!=='1';
+  const fetchSc=async k=>{const r=await fetchAsset('json/'+k,{dataRoot:dataRoot()});return JSON.parse(Buffer.from(r.bytes).toString('utf8'));};
   let resolving=false;
-  if(u.searchParams.get('refresh')==='1'&&canRefresh){
+  if(canRefresh&&biliDanmaku.isCorruptUnsplitPayload(existing)){
+    try{
+      const healed=await biliDanmaku.refreshStoryDanmaku({key,catalog:getCatalogForDm(dataRoot()),cacheRoots:cacheList,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,force:true,fetchScript:fetchSc});
+      if(healed?.payload)existing=healed.payload;
+    }catch{}
+  }else if(u.searchParams.get('refresh')==='1'&&canRefresh){
     if(hasKnownSources){
-      biliDanmaku.refreshStoryDanmaku({key,cacheRoots:cacheList,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,fetchScript:async k=>{const r=await fetchAsset('json/'+k,{dataRoot:dataRoot()});return JSON.parse(Buffer.from(r.bytes).toString('utf8'));}}).catch(()=>{});
+      biliDanmaku.refreshStoryDanmaku({key,catalog:getCatalogForDm(dataRoot()),cacheRoots:cacheList,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,fetchScript:fetchSc}).catch(()=>{});
     }else if(!resolvingDanmaku.has(key)){
       resolving=true;
-      const job=biliDanmaku.resolveAndAlignStoryDanmaku({key,catalog:getCatalogForDm(dataRoot()),guideLinks:getGuideLinksForDm(userDmDir,dataRoot()),cacheRoots:cacheList,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,fetchScript:async k=>{const r=await fetchAsset('json/'+k,{dataRoot:dataRoot()});return JSON.parse(Buffer.from(r.bytes).toString('utf8'));}}).catch(()=>{}).finally(()=>resolvingDanmaku.delete(key));
+      const job=biliDanmaku.resolveAndAlignStoryDanmaku({key,catalog:getCatalogForDm(dataRoot()),guideLinks:getGuideLinksForDm(userDmDir,dataRoot()),cacheRoots:cacheList,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,fetchScript:fetchSc}).catch(()=>{}).finally(()=>resolvingDanmaku.delete(key));
       resolvingDanmaku.set(key,job);
     }else{
       resolving=true;
@@ -206,7 +212,7 @@ if(p==='/api/danmaku/refresh'&&req.method==='POST'){
     const srcMapFiles=[path.join(userDmDir,'source-map.json'),path.join(dataRoot(),'danmaku-source-map.json'),path.join(base,'data','danmaku-source-map.json')];
     const cacheList=[cacheRoot,path.join(base,'cache'),options.legacyCacheRoot].filter(Boolean);
     if(body.all){
-      const result=await biliDanmaku.refreshBatchDanmaku({userDanmakuDir:userDmDir,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,cacheRoots:cacheList,maxChecks:Number(body.maxChecks)||20});
+      const result=await biliDanmaku.refreshBatchDanmaku({userDanmakuDir:userDmDir,catalog:getCatalogForDm(dataRoot()),danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,cacheRoots:cacheList,maxChecks:Number(body.maxChecks)||20});
       res.setHeader('Content-Type','application/json; charset=utf-8');
       return res.end(JSON.stringify({ok:true,...result}));
     }
@@ -216,7 +222,7 @@ if(p==='/api/danmaku/refresh'&&req.method==='POST'){
     const hasSrc=Boolean((existingDm?.sources?.length)||(srcMap[key]?.length));
     const fetchSc=async k=>{const resAsset=await fetchAsset('json/'+k,{dataRoot:dataRoot()});return JSON.parse(Buffer.from(resAsset.bytes).toString('utf8'));};
     const r=hasSrc
-      ? await biliDanmaku.refreshStoryDanmaku({key,cacheRoots:cacheList,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,force:body.force!==false,fetchScript:fetchSc})
+      ? await biliDanmaku.refreshStoryDanmaku({key,catalog:getCatalogForDm(dataRoot()),cacheRoots:cacheList,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,force:body.force!==false,fetchScript:fetchSc})
       : await biliDanmaku.resolveAndAlignStoryDanmaku({key,catalog:getCatalogForDm(dataRoot()),guideLinks:getGuideLinksForDm(userDmDir,dataRoot()),cacheRoots:cacheList,danmakuRoots:dmRoots,sourceMapFiles:srcMapFiles,userDanmakuDir:userDmDir,force:true,fetchScript:fetchSc});
     res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Cache-Control','no-store');
     return res.end(JSON.stringify({ok:true,updated:Boolean(r.updated||r.resolved),added:r.added||0,total:r.total||0,sources:r.payload?.sources||[],items:r.payload?.items||[],updatedAt:r.payload?.updatedAt||null}));

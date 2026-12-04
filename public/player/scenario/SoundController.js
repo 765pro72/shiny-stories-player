@@ -5,6 +5,8 @@ class SoundController {
         this._loader        = PIXI.Loader.shared;
         this._currentBgm    = null;
         this._currentBgmUrl = null;
+        this._currentBgmSound = null;
+        this._bgmPlayToken  = 0;
         this._currentSe     = null;
         this._currentVoice  = null;
         this._currentVoiceRes = null;
@@ -67,19 +69,30 @@ class SoundController {
         this.removeSe();
         this.removeVoice();
         this.removeLogVoice();
-        if (this._currentBgm) { try { this._currentBgm.stop(); } catch(_){}; this._currentBgm = null; this._currentBgmUrl = null; }
+        this._bgmPlayToken++;
+        this._stopBgmNow(this._currentBgm, this._currentBgmSound);
+        this._currentBgm = null;
+        this._currentBgmUrl = null;
+        this._currentBgmSound = null;
     }
 
     fadeOutAll(duration = 1200) {
+        this._bgmPlayToken++;
         this._fadeStop(this._currentSe, duration, () => { this._currentSe = null; });
         this._fadeStop(this._currentVoice, duration, () => {
             this._currentVoice = null;
             this._currentVoiceRes = null;
         });
         this._fadeStop(this._currentLogVoice, duration, () => { this._currentLogVoice = null; });
-        this._fadeStop(this._currentBgm, duration, () => {
-            this._currentBgm = null;
-            this._currentBgmUrl = null;
+        const bgmInst = this._currentBgm;
+        const bgmSound = this._currentBgmSound;
+        this._fadeStop(bgmInst, duration, () => {
+            if (typeof bgmSound?.stop === 'function') { try { bgmSound.stop(); } catch (_) {} }
+            if (this._currentBgm === bgmInst) {
+                this._currentBgm = null;
+                this._currentBgmUrl = null;
+                this._currentBgmSound = null;
+            }
         });
     }
 
@@ -106,9 +119,18 @@ class SoundController {
         const res = this._findSoundResource(urlOrKey);
         if (!res || !res.sound) return null;
         try {
-            this._currentLogVoice = res.sound.play({ loop: false });
-            if (this._currentLogVoice) this._setVolume(this._currentLogVoice, this._getVolume(this._currentLogVoice, 1) * this._voiceVolume);
-            return this._currentLogVoice;
+            const targetVol = this._getVolume(res.sound, 1) * this._voiceVolume;
+            const played = res.sound.play({ loop: false, volume: targetVol });
+            this._currentLogVoice = played;
+            if (played && typeof played.then === 'function') {
+                played.then(inst => {
+                    if (this._currentLogVoice === played) this._currentLogVoice = inst;
+                    if (inst) this._setVolume(inst, targetVol);
+                }).catch(() => {});
+            } else if (played) {
+                this._setVolume(played, targetVol);
+            }
+            return played;
         } catch(_) { return null; }
     }
 
@@ -122,37 +144,72 @@ class SoundController {
         return null;
     }
 
+    _stopBgmNow(inst, sound) {
+        try { if (typeof gsap !== 'undefined' && inst) gsap.killTweensOf(inst); } catch (_) {}
+        try { if (typeof TweenMax !== 'undefined' && inst) TweenMax.killTweensOf(inst); } catch (_) {}
+        try { if (inst && typeof inst.stop === 'function') inst.stop(); } catch (_) {}
+        try { if (sound && typeof sound.stop === 'function') sound.stop(); } catch (_) {}
+    }
+
     _playBgm(url, fadeTime) {
-        if (url === this._currentBgmUrl) return;       // already playing this BGM
+        const res = this._loader.resources[url];
+        if (url === this._currentBgmUrl && (this._currentBgm || this._currentBgmSound)) {
+            const cur = this._currentBgm;
+            const targetVolume = this._getVolume(res?.sound || this._currentBgmSound, 1) * this._bgmVolume;
+            if (cur && typeof cur.then !== 'function') {
+                try { if (typeof gsap !== 'undefined') gsap.killTweensOf(cur); } catch (_) {}
+                try { if (typeof TweenMax !== 'undefined') TweenMax.killTweensOf(cur); } catch (_) {}
+                this._setVolume(cur, targetVolume);
+                if (cur.paused === true) this._resume(cur);
+            }
+            return;
+        }
         const oldBgm = this._currentBgm;
-        const crossFade = !!(oldBgm && fadeTime);
-        if (oldBgm) {
+        const oldSound = this._currentBgmSound;
+        const crossFade = !!(oldBgm && typeof oldBgm.stop === 'function' && fadeTime);
+        if (oldBgm || oldSound) {
             if (crossFade) {
                 this._fadeStop(oldBgm, fadeTime, () => {
                     if (this._currentBgm === oldBgm) {
                         this._currentBgm = null;
                         this._currentBgmUrl = null;
+                        this._currentBgmSound = null;
                     }
                 });
             } else {
-                try { oldBgm.stop(); } catch(_) {}
+                this._stopBgmNow(oldBgm, oldSound);
             }
             this._currentBgm = null;
             this._currentBgmUrl = null;
+            this._currentBgmSound = null;
         }
 
-        const res = this._loader.resources[url];
         if (!res || !res.sound) return;
-        try {
-            const inst = res.sound.play({ loop: true, singleInstance: true });
+        const token = ++this._bgmPlayToken;
+        const targetVolume = this._getVolume(res.sound, 1) * this._bgmVolume;
+        const applyInstance = (inst) => {
+            if (!inst) return;
+            if (this._bgmPlayToken !== token || this._currentBgmUrl !== url) {
+                try { if (typeof inst.stop === 'function') inst.stop(); } catch (_) {}
+                return;
+            }
             this._currentBgm = inst;
-            this._currentBgmUrl = url;
-            const targetVolume = this._getVolume(inst, this._getVolume(res.sound, 0.5)) * this._bgmVolume;
             if (crossFade) {
                 this._setVolume(inst, 0);
                 this._fadeVolume(inst, targetVolume, fadeTime);
             } else {
                 this._setVolume(inst, targetVolume);
+            }
+        };
+        try {
+            const played = res.sound.play({ loop: true, singleInstance: true, volume: crossFade ? 0 : targetVolume });
+            this._currentBgm = played;
+            this._currentBgmUrl = url;
+            this._currentBgmSound = res.sound;
+            if (played && typeof played.then === 'function') {
+                played.then(applyInstance).catch(() => {});
+            } else {
+                applyInstance(played);
             }
         } catch(_) {}
     }
@@ -162,8 +219,17 @@ class SoundController {
         const res = this._loader.resources[url];
         if (!res || !res.sound) return;
         try {
-            this._currentSe = res.sound.play({ loop: false });
-            if (this._currentSe) this._setVolume(this._currentSe, this._getVolume(this._currentSe, 1) * this._seVolume);
+            const targetVol = this._getVolume(res.sound, 1) * this._seVolume;
+            const played = res.sound.play({ loop: false, volume: targetVol });
+            this._currentSe = played;
+            if (played && typeof played.then === 'function') {
+                played.then(inst => {
+                    if (this._currentSe === played) this._currentSe = inst;
+                    if (inst) this._setVolume(inst, targetVol);
+                }).catch(() => {});
+            } else if (played) {
+                this._setVolume(played, targetVol);
+            }
         } catch(_) {}
     }
 
@@ -178,10 +244,18 @@ class SoundController {
         const res = this._loader.resources[url];
         if (!res || !res.sound) return null;
         try {
-            const inst = res.sound.play({ loop });
+            const targetVol = this._getVolume(res.sound, 1) * this._voiceVolume;
+            const inst = res.sound.play({ loop, volume: targetVol });
             this._currentVoice    = inst;
             this._currentVoiceRes = res;
-            if (inst) this._setVolume(inst, this._getVolume(inst, 1) * this._voiceVolume);
+            if (inst && typeof inst.then === 'function') {
+                inst.then(resolved => {
+                    if (this._currentVoice === inst) this._currentVoice = resolved;
+                    if (resolved) this._setVolume(resolved, targetVol);
+                }).catch(() => {});
+            } else if (inst) {
+                this._setVolume(inst, targetVol);
+            }
             // Expose .duration so AdvPlayer can compute lipAnimDuration
             if (inst && res.sound.duration) {
                 inst.duration = res.sound.duration;
@@ -228,7 +302,11 @@ class SoundController {
                 if (inst) this._resume(inst);
                 return inst || null;
             case 'off':
-                if (inst) {
+                if (type === 'bgm') {
+                    this._bgmPlayToken++;
+                    this._stopBgmNow(inst, this._currentBgmSound);
+                    this._currentBgmSound = null;
+                } else if (inst && typeof inst.stop === 'function') {
                     try { inst.stop(); } catch(_) {}
                 }
                 this[slot.instance] = null;
@@ -236,7 +314,12 @@ class SoundController {
                 if (slot.url) this[slot.url] = null;
                 return null;
             case 'fade_out':
+                if (type === 'bgm') this._bgmPlayToken++;
                 this._fadeStop(inst, fadeTime || 4000, () => {
+                    if (type === 'bgm') {
+                        try { if (typeof this._currentBgmSound?.stop === 'function') this._currentBgmSound.stop(); } catch (_) {}
+                        if (this._currentBgm === inst) this._currentBgmSound = null;
+                    }
                     this[slot.instance] = null;
                     if (slot.extra) this[slot.extra] = null;
                     if (slot.url) this[slot.url] = null;
