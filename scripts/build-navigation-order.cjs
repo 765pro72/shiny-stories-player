@@ -8,6 +8,20 @@ for(const file of fs.readdirSync(albumDir).filter(f=>f.endsWith('.json'))){
  for(const list of album.continuousPlaybackLists||[])for(const event of list.events||[])ranks['produce_events/'+event.eventId+'.json']=Number(event.order);
 }
 const reference=JSON.parse(fs.readFileSync(guideFile,'utf8'));
-for(const year of reference.timeline)for(const entry of year.entries){for(const group of entry.groups){if(!dates[group]||dates[group]>entry.date)dates[group]=entry.date;if(groupPositions[group]===undefined)groupPositions[group]=position;}position++;}
+const wikiToGroup=new Map();
+const normGroup=g=>String(g||'').normalize('NFKC').replace(/\s+/g,' ').trim().toLowerCase();
+const normEventMap=new Map();
+try{
+  const catFile=path.join(workspace||root,'data/catalog.json');
+  if(fs.existsSync(catFile)){
+    const cat=JSON.parse(fs.readFileSync(catFile,'utf8'));
+    const list=Array.isArray(cat)?cat:(cat.stories||[]);
+    for(const r of list){
+      if(r?.wikiGroup&&r?.group&&!/[\uac00-\ud7af]/.test(r.group))wikiToGroup.set(r.wikiGroup,r.group);
+      if(r?.category==='活动剧情'&&r?.group)normEventMap.set(normGroup(r.group),r.group);
+    }
+  }
+}catch{}
+for(const year of reference.timeline)for(const entry of year.entries){for(const rawGroup of entry.groups){let group=wikiToGroup.get(rawGroup)||normEventMap.get(normGroup(rawGroup))||rawGroup;if(/[\uac00-\ud7af]/.test(group))continue;if(!dates[group]||dates[group]>entry.date)dates[group]=entry.date;if(groupPositions[group]===undefined)groupPositions[group]=position;}position++;}
 fs.writeFileSync(output,JSON.stringify({ranks,dates,groupPositions,source:'Album continuousPlaybackLists + saved user story guide timeline'}));
 console.log({ranks:Object.keys(ranks).length,datedGroups:Object.keys(dates).length});

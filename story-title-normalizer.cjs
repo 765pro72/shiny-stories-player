@@ -292,7 +292,140 @@ function normalizeCatalogTitles(catalog, wikiEntries = {}) {
   return { changed };
 }
 
+const IDOL_CANON_MAP = {
+  '真乃': '樱木真乃', '櫻木真乃': '樱木真乃',
+  '灯織': '风野灯织', '灯织': '风野灯织', '風野灯織': '风野灯织',
+  'めぐる': '八宫巡', '八宮めぐる': '八宫巡', '八宮巡': '八宫巡',
+  '恋鐘': '月冈恋钟', '恋钟': '月冈恋钟', '月岡恋鐘': '月冈恋钟',
+  '摩美々': '田中摩美美', '摩美美': '田中摩美美',
+  '咲耶': '白濑咲耶', '白瀬咲耶': '白濑咲耶',
+  '結華': '三峰结华', '结华': '三峰结华', '三峰結華': '三峰结华',
+  '霧子': '幽谷雾子', '雾子': '幽谷雾子', '幽谷霧子': '幽谷雾子',
+  '果穂': '小宫果穗', '果穗': '小宫果穗', '小宮果穂': '小宫果穗',
+  '智代子': '园田智代子', '園田智代子': '园田智代子',
+  '樹里': '西城树里', '树里': '西城树里', '西城樹里': '西城树里',
+  '凛世': '杜野凛世',
+  '夏葉': '有栖川夏叶', '夏叶': '有栖川夏叶', '有栖川夏葉': '有栖川夏叶',
+  '甘奈': '大崎甘奈',
+  '甜花': '大崎甜花',
+  '千雪': '桑山千雪',
+  'あさひ': '芹泽朝日', '朝日': '芹泽朝日', '芹沢あさひ': '芹泽朝日', '芹沢朝日': '芹泽朝日',
+  '冬優子': '黛冬优子', '冬优子': '黛冬优子', '黛冬優子': '黛冬优子',
+  '愛依': '和泉爱依', '爱依': '和泉爱依', '和泉愛依': '和泉爱依',
+  '透': '浅仓透', '浅倉透': '浅仓透',
+  '円香': '樋口圆香', '圆香': '樋口圆香', '樋口円香': '樋口圆香',
+  '小糸': '福丸小糸',
+  '雛菜': '市川雏菜', '雏菜': '市川雏菜', '市川雛菜': '市川雏菜',
+  'にちか': '七草日花', '日花': '七草日花', '七草にちか': '七草日花',
+  '美琴': '绯田美琴', '緋田美琴': '绯田美琴',
+  'ルカ': '斑鸠路加', '路加': '斑鸠路加', '斑鳩ルカ': '斑鸠路加',
+  '羽那': '铃木羽那', '鈴木羽那': '铃木羽那',
+  'はるき': '郁田春希', '春希': '郁田春希', '郁田はるき': '郁田春希',
+  'シャニP': '制作人', 'プロデューサー': '制作人'
+};
+
+function cleanCatalogMetadata(catalog) {
+  if (!Array.isArray(catalog)) return { changed: 0 };
+  const normRes = normalizeCatalogTitles(catalog);
+  const normGroup = (g) => String(g || '').normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+  const eventGroupMap = new Map();
+  for (const s of catalog) {
+    if (s && s.category === '活动剧情' && s.group) {
+      const ng = normGroup(s.group);
+      if (ng && !eventGroupMap.has(ng)) eventGroupMap.set(ng, { group: s.group, idol: s.idol });
+    }
+  }
+
+  let fixed = normRes.changed || 0;
+  for (const s of catalog) {
+    if (!s || typeof s !== 'object') continue;
+    if (s.idol && IDOL_CANON_MAP[s.idol]) {
+      s.idol = IDOL_CANON_MAP[s.idol];
+      fixed++;
+    }
+    if (/[\uac00-\ud7af]/.test(s.group || '')) {
+      if (/W\.I\.N\.G/i.test(s.group)) {
+        s.category = '偶像剧情';
+        s.group = 'W.I.N.G.篇';
+      } else if (/감사제/.test(s.group)) {
+        s.category = '偶像剧情';
+        s.group = '粉丝感谢祭';
+      } else if (String(s.key || '').startsWith('produce_communication_promise_results/')) {
+        s.idol = '和泉爱依';
+        s.category = '偶像剧情';
+        s.group = '约定剧情';
+        s.title = '约定结果 · ' + String(s.key).split('/').pop().replace('.json', '');
+      } else {
+        s.group = s.category || '其他';
+      }
+      fixed++;
+    }
+    if (s.originalGroup && /[\uac00-\ud7af]/.test(s.originalGroup)) {
+      s.originalGroup = s.group;
+    }
+    if (s.originalTitle && /[\uac00-\ud7af]/.test(s.originalTitle)) {
+      s.originalTitle = s.title;
+    }
+    if (s.category === '官方补充剧情' && s.group) {
+      const ev = eventGroupMap.get(normGroup(s.group));
+      if (ev) {
+        s.category = '活动剧情';
+        s.idol = ev.idol || '283活动剧情';
+        s.group = ev.group;
+        fixed++;
+      }
+    }
+    if (/^present_event_/i.test(s.group || '')) {
+      s.group = '节日与纪念日剧情';
+      if (s.category === '官方补充剧情') s.category = '节日剧情';
+      fixed++;
+    } else if (/^seasonal_event_/i.test(s.group || '')) {
+      s.group = '季节活动剧情';
+      if (s.category === '官方补充剧情') s.category = '节日剧情';
+      fixed++;
+    } else if (/^joke\d{4}$/i.test(s.group || '')) {
+      s.group = '愚人节特别剧情';
+      s.category = '活动剧情';
+      fixed++;
+    } else if (s.group === 'business_unit_communication') {
+      s.group = '组合营业剧情';
+      s.category = '营业剧情';
+      fixed++;
+    }
+
+    const mKey = String(s.key || '').match(/^(\w+)\/(\d+)\.json$/);
+    if (mKey && /^标题待核实/.test(s.title || '')) {
+      const [, folder, idStr] = mKey;
+      const epNum = Number(idStr.slice(-2)) || 0;
+      const grpId = idStr.slice(0, -2) || idStr;
+      let nextTitle = s.title;
+      if (folder === 'game_event_communications') {
+        nextTitle = '活动剧情 ' + grpId + (epNum > 0 ? ' · 第' + epNum + '话' : '');
+        if (s.group === 'game_event_communications') s.group = '活动补充剧情';
+      } else if (folder === 'special_communications') {
+        nextTitle = '特别剧情 ' + grpId + (epNum > 0 ? ' · 第' + epNum + '话' : '');
+        if (s.group === 'special_communications') s.group = '特别剧情';
+      } else if (folder === 'produce_events') {
+        const chap = idStr.slice(4, 7);
+        if (chap === '002') {
+          nextTitle = '粉丝感谢祭' + (epNum > 0 ? ' · 第' + epNum + '话' : '');
+          if (s.group === 'produce_events') s.group = '粉丝感谢祭篇';
+        } else {
+          nextTitle = '培育剧情 ' + grpId + (epNum > 0 ? ' · 第' + epNum + '话' : '');
+          if (s.group === 'produce_events') s.group = '培育补充剧情';
+        }
+      }
+      if (nextTitle !== s.title && !isBadStoryTitle(nextTitle)) {
+        s.title = nextTitle;
+        fixed++;
+      }
+    }
+  }
+  return { changed: fixed };
+}
+
 module.exports = {
   normalizeCatalogTitles,
+  cleanCatalogMetadata,
   isBadStoryTitle
 };

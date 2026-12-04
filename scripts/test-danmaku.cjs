@@ -532,6 +532,21 @@ async function main() {
   } finally {
     try { fs.rmSync(tmpSplitDir, { recursive: true, force: true }); } catch {}
   }
+
+  // 8. Zero Hangul & zero produce_events_* regression across catalog, guide-reference, navigation-order, material-metadata, card-media
+  for (const rel of ['data/guide-reference.json', 'data/navigation-order.json', 'data/story-material-metadata.json']) {
+    const rawStr = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert(!/[\uac00-\ud7af]/.test(rawStr), `Hangul found in ${rel}`);
+  }
+  for (const r of catalog) {
+    for (const f of ['title', 'group', 'idol', 'originalTitle', 'originalGroup']) {
+      assert(!/[\uac00-\ud7af]/.test(String(r[f] || '')), `Hangul found in catalog ${r.key}.${f}: ${r[f]}`);
+    }
+    assert(!/^produce_events_/i.test(String(r.title || '')), `Raw produce_events_* title in catalog ${r.key}: ${r.title}`);
+  }
+  const picnicGrps = new Set(catalog.filter(r => /picnic/i.test(r.group || '')).map(r => `${r.category}|${r.group}`));
+  assert.strictEqual(picnicGrps.size, 1, `PiCNiC BASKET should be unified into 1 group, got ${[...picnicGrps].join(', ')}`);
+  console.log('PASS zero Hangul & zero produce_events_* regression across catalog/guide/navigation/metadata');
 }
 
 main().catch(e => { console.error(e); process.exit(1); });
