@@ -551,6 +551,8 @@ async function main() {
   const voiceJs = fs.readFileSync(path.join(root, 'public/story-voice.js'), 'utf8');
   assert(voicePanelHtml.includes('id="ttsDeselectNarrator"'), 'story-voice-panel.html missing #ttsDeselectNarrator');
   assert(voiceJs.includes('#ttsDeselectNarrator'), 'story-voice.js missing #ttsDeselectNarrator handler');
+  const dmLayerJs = fs.readFileSync(path.join(root, 'public/player/danmaku-layer.js'), 'utf8');
+  assert(dmLayerJs.includes('isForwardAdvance') && dmLayerJs.includes('carryover'), 'danmaku-layer.js missing forward-advance carryover flush');
   const picnicGrps = new Set(catalog.filter(r => /picnic/i.test(r.group || '')).map(r => `${r.category}|${r.group}`));
   assert.strictEqual(picnicGrps.size, 1, `PiCNiC BASKET should be unified into 1 group, got ${[...picnicGrps].join(', ')}`);
   console.log('PASS zero Hangul & zero produce_events_* regression across catalog/guide/navigation/metadata');

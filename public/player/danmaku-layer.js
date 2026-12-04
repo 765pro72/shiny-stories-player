@@ -336,8 +336,14 @@
   }
 
   function scheduleStep(stepIndex) {
+    const prevScheduled = lastScheduledStep;
+    const isForwardAdvance = prevScheduled >= 0 && stepIndex > prevScheduled && (stepIndex - prevScheduled) <= 8;
+    const carryover = (isForwardAdvance && settings.enabled && !isPaused) ? pendingTimers.map(e => e.item) : [];
     lastScheduledStep = stepIndex;
     clearTimers();
+    if (carryover.length) {
+      for (const item of carryover.slice(0, 4)) spawnDanmaku(item);
+    }
     if (!settings.enabled || !byStep.has(stepIndex)) return;
     const list = byStep.get(stepIndex);
     const now = performance.now();
