@@ -217,7 +217,7 @@ function showMedia(item,type){
   window.cardUpscale?.clear();clearPictureMotionSpine();$('#cardDetail').dataset.content=type;
   $('#mediaTabs').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b.dataset.key===`${type}:${item?.kind||''}`));
   $('#cardStoryPane').hidden=true;$('#cardMediaPane').hidden=false;const img=$('#fullCard'),video=$('#cardMovie'),pmHost=$('#cardPictureMotionHost');
-  video.onplay=video.onplaying=video.onwaiting=video.onpause=video.onseeking=video.onended=video.oncanplay=null;
+  video.onplay=video.onplaying=video.onwaiting=video.onpause=video.onseeking=video.onended=video.oncanplay=video.onvolumechange=null;
   clearCardMovie();video.removeAttribute('src');video.muted=false;video.load();
   if(cardVoiceAudio){cardVoiceAudio.onerror=null;cardVoiceAudio.pause();cardVoiceAudio.removeAttribute('src');}
   if(cardBgmAudio){cardBgmAudio.pause();cardBgmAudio.removeAttribute('src');}
@@ -300,10 +300,10 @@ function showMedia(item,type){
       if(activeMovie!==movie||!$('#cardDetail').open)return;
       const voiceInfo=cardVoiceIndex?.get(String(card.id));
       const voiceEntry=vKind==='awake'
-        ?(voiceInfo?.awake||voiceInfo?.awake_step_4||voiceInfo?.awake_step_3||voiceInfo?.awake_step_2||voiceInfo?.awake_step_1||null)
+        ?(voiceInfo?.awake||voiceInfo?.awake_step_5||voiceInfo?.awake_step_4||voiceInfo?.awake_step_3||voiceInfo?.awake_step_2||voiceInfo?.awake_step_1||null)
         :(voiceInfo?.gasha||null);
       const audioInfo=cardMovieAudioIndex?.[movieId]||null;
-      const sePath=audioInfo?.se||(/^\d{8,}$/.test(movieId)?`sounds/se/event/${movieId}.m4a`:'');
+      const sePath=isCostume?'':(audioInfo?.se||(/^\d{8,}$/.test(movieId)?`sounds/se/event/${movieId}.m4a`:''));
       const voicePath=voiceEntry?.key||'';
       const hasBgm=Boolean(audioInfo?.bgm);
       currentMovieExportInfo={moviePath:item.path,voicePath:sePath||voicePath,bgmPath:audioInfo?.bgm||'',useMovieAudio:isCostume};
@@ -353,7 +353,21 @@ function showMedia(item,type){
         cardBgmAudio.removeAttribute('src');
       }
       syncMovieBgmButton();
-      video.muted=true;
+      video.muted=(!cardVoiceEnabled&&!cardBgmEnabled);
+      const syncNativeVolume=()=>{
+        const v=Number.isFinite(video.volume)?video.volume:1;
+        const m=Boolean(video.muted);
+        if(cardVoiceAudio){
+          cardVoiceAudio.muted=m||!cardVoiceEnabled;
+          cardVoiceAudio.volume=Math.max(0,Math.min(1,0.9*v));
+        }
+        if(cardBgmAudio){
+          cardBgmAudio.muted=m||!cardBgmEnabled;
+          cardBgmAudio.volume=Math.max(0,Math.min(1,0.32*v));
+        }
+      };
+      video.onvolumechange=syncNativeVolume;
+      syncNativeVolume();
       const syncSe=()=>{
         if(!cardVoiceAudio?.src)return;
         const vt=Number(video.currentTime)||0;
@@ -386,12 +400,13 @@ async function downloadCurrentMovie(){
   // Costume videos carry their soundtrack in the MP4. Gasha videos use the
   // same companion files as playback (SE/voice and optional original BGM).
   if(!currentMovieIsCostume){
+    const isCostume=item.kind==='costume'||String(item.path||'').includes('/card_costume/');
     const id=String(item.path).split('/').pop().replace(/\.mp4$/i,'');
-    const kind=item.kind==='awake'?'awake':'gasha';
+    const kind=(isCostume||item.kind==='awake')?'awake':'gasha';
     const info=cardMovieAudioIndex?.[id];
     const vi=cardVoiceIndex?.get(String(current?.id));
-    const voice=kind==='awake'?(vi?.awake||vi?.awake_step_4||vi?.awake_step_3||vi?.awake_step_2||vi?.awake_step_1):vi?.gasha;
-    for(const p of [info?.se,info?.bgm,voice?.key])if(typeof p==='string'&&p)keys.push(p);
+    const voice=kind==='awake'?(vi?.awake||vi?.awake_step_5||vi?.awake_step_4||vi?.awake_step_3||vi?.awake_step_2||vi?.awake_step_1):vi?.gasha;
+    for(const p of [isCostume?null:info?.se,info?.bgm,voice?.key])if(typeof p==='string'&&p)keys.push(p);
   }
   const b=$('#downloadMovie');await window.downloadResources([...new Set(keys)],b);
 }
@@ -487,10 +502,15 @@ btnVoiceToggle.onclick=()=>{
   btnVoiceToggle.classList.toggle('is-muted',!cardVoiceEnabled);
   const video=$('#cardMovie');
   if(currentMovieIsCostume){video.muted=!cardVoiceEnabled;return;}
+  const v=Number.isFinite(video.volume)?video.volume:1;
+  if(cardVoiceAudio){
+    cardVoiceAudio.muted=Boolean(video.muted)||!cardVoiceEnabled;
+    cardVoiceAudio.volume=Math.max(0,Math.min(1,0.9*v));
+  }
   if(!cardVoiceEnabled){cardVoiceAudio?.pause();movieSubtitleBar.hidden=true;}
-  else if(!video.paused&&!video.seeking)activeMovie?.resumeVoice?.();
+  else{if(video.muted&&cardBgmEnabled)video.muted=false;if(!video.paused&&!video.seeking)activeMovie?.resumeVoice?.();}
 };
-const btnBgmToggle=document.createElement('button');btnBgmToggle.id='btnCardBgmToggle';btnBgmToggle.className='btn-card-voice-toggle';btnBgmToggle.textContent=cardBgmEnabled?'🎵 剧情原配BGM：开':'🔇 剧情原配BGM：关';btnBgmToggle.onclick=()=>{if(!currentMovieHasBgm)return;cardBgmEnabled=!cardBgmEnabled;localStorage.setItem('shiny.cardBgmEnabled',cardBgmEnabled?'1':'0');syncMovieBgmButton();if(!cardBgmEnabled){cardBgmAudio?.pause();}else if($('#cardDetail').dataset.content==='movie'&&!$('#cardMovie').paused&&cardBgmAudio?.src){cardBgmAudio.play().catch(()=>{});}};
+const btnBgmToggle=document.createElement('button');btnBgmToggle.id='btnCardBgmToggle';btnBgmToggle.className='btn-card-voice-toggle';btnBgmToggle.textContent=cardBgmEnabled?'🎵 剧情原配BGM：开':'🔇 剧情原配BGM：关';btnBgmToggle.onclick=()=>{if(!currentMovieHasBgm)return;cardBgmEnabled=!cardBgmEnabled;localStorage.setItem('shiny.cardBgmEnabled',cardBgmEnabled?'1':'0');syncMovieBgmButton();const video=$('#cardMovie'),v=Number.isFinite(video.volume)?video.volume:1;if(cardBgmAudio){cardBgmAudio.muted=Boolean(video.muted)||!cardBgmEnabled;cardBgmAudio.volume=Math.max(0,Math.min(1,0.32*v));}if(!cardBgmEnabled){cardBgmAudio?.pause();}else{if(video.muted)video.muted=false;if($('#cardDetail').dataset.content==='movie'&&!video.paused&&cardBgmAudio?.src){cardBgmAudio.play().catch(()=>{});}}};
 mediaTools.append(btnVoiceToggle,btnBgmToggle);
 
 // ── Combined Video + Audio + Signature Export & Draggable Signature Overlay ──

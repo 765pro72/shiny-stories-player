@@ -206,6 +206,7 @@
     const modalEl = backdropEl.querySelector('.ph-modal');
     if (modalEl) modalEl.classList.toggle('ph-modal--player', Boolean(opts.widePlayer));
     backdropEl.hidden = false;
+    syncHomeFrameLock();
   }
 
   function closeModal() {
@@ -216,6 +217,7 @@
     const modalEl = backdropEl?.querySelector('.ph-modal');
     if (modalEl) modalEl.classList.remove('ph-modal--player');
     if (backdropEl) backdropEl.hidden = true;
+    syncHomeFrameLock();
   }
 
   // ── Feature #1: Full-Script Dialogue Search Engine ──
@@ -985,20 +987,25 @@
   let currentArtPick = null;
   let dimLevel = 0; // 0: 100%, 1: 65%, 2: 35%
 
-  function setHomeFrameVisibility(active) {
+  function syncHomeFrameLock() {
     try {
-      const homeFrame = document.querySelector('#shellStage iframe[data-page="index.html"], #shellStage iframe[src*="index.html"]');
-      if (homeFrame?.contentWindow) {
-        if (active && !homeFrame.classList.contains('is-active')) return;
-        homeFrame.contentWindow.postMessage({ type: 'shiny-shell-visibility', active: !!active }, location.origin);
-      }
+      const locked = Boolean((ambientEl && !ambientEl.hidden) || (backdropEl && !backdropEl.hidden));
+      document.querySelectorAll('#shellStage iframe').forEach(fr => {
+        const isHome = fr.dataset.page === 'index.html' || (fr.getAttribute('src') || '').includes('index.html');
+        const shouldActive = !locked && fr.classList.contains('is-active');
+        fr.inert = !shouldActive;
+        fr.style.pointerEvents = shouldActive ? '' : 'none';
+        if (isHome && fr.contentWindow) {
+          fr.contentWindow.postMessage({ type: 'shiny-shell-visibility', active: shouldActive }, location.origin);
+        }
+      });
     } catch {}
   }
 
   async function openAmbientFrame() {
     closeModal();
     // Immediately silence & pause the background 283 office idol so she never talks behind the screensaver!
-    setHomeFrameVisibility(false);
+    syncHomeFrameLock();
     const { catalog, cardArt } = await ensureCatalog();
     const artList = [];
     const storyByCardId = new Map();
@@ -1524,6 +1531,13 @@
     }
     syncAmbientPrefs();
 
+    const pickDistinct = (list) => {
+      if (!list || !list.length) return null;
+      const pool = (list.length > 1 && currentArtPick?.url) ? list.filter(x => x.url !== currentArtPick.url) : list;
+      const src = pool.length ? pool : list;
+      return src[Math.floor(Math.random() * src.length)];
+    };
+
     const cycleArt = async () => {
       const cap = document.getElementById('phAfCardName');
       const jumpBtn = document.getElementById('phAfJumpStoryBtn');
@@ -1533,12 +1547,14 @@
         const [list, ok] = await Promise.all([ensureUrSpineList(), ensurePixiSpine()]);
         if (token !== cycleArt._token || !ambientEl || ambientEl.hidden) return;
         if (list.length && ok) {
-          currentArtPick = list[Math.floor(Math.random() * list.length)];
+          currentArtPick = pickDistinct(list);
           const pick = currentArtPick;
           const bg = document.getElementById('phAfBg');
+          const prevSpines = [...ambientEl.querySelectorAll('.ph-af-spine-bg')];
+          const anchor = prevSpines[prevSpines.length - 1] || bg;
           const host = document.createElement('div');
           host.className = 'ph-af-spine-bg';
-          if (bg) bg.after(host);
+          if (anchor) anchor.after(host);
           else ambientEl.prepend(host);
           const loader = new window.PIXI.Loader();
           loader.add('af_sp_' + token, pick.url).load((l, res) => {
@@ -1576,10 +1592,13 @@
               spine.position.set(568, 320);
             }
             app.stage.addChild(spine);
-            void host.offsetWidth;
-            host.classList.add('is-ready');
-            if (bg) bg.style.opacity = '0';
-            setTimeout(() => cleanupAmbientSpines(host), 1300);
+            try { app.render(); } catch {}
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+              if (token !== cycleArt._token || !host.isConnected) return;
+              host.classList.add('is-ready');
+              if (bg) bg.style.opacity = '0';
+            }));
+            setTimeout(() => cleanupAmbientSpines(host), 1450);
           });
           if (cap) {
             cap.style.transition = 'opacity 0.35s ease';
@@ -1596,7 +1615,7 @@
         const list = await ensureVideoList();
         if (token !== cycleArt._token || !ambientEl || ambientEl.hidden) return;
         if (list.length) {
-          currentArtPick = list[Math.floor(Math.random() * list.length)];
+          currentArtPick = pickDistinct(list);
           const pick = currentArtPick;
           const oldVid = document.getElementById('phAfVideoBg');
           const bg = document.getElementById('phAfBg');
@@ -1645,7 +1664,7 @@
       }
       if (!artList.length) return;
       cleanupAmbientSpines();
-      currentArtPick = artList[Math.floor(Math.random() * artList.length)];
+      currentArtPick = pickDistinct(artList);
       const bg = document.getElementById('phAfBg');
       if (bg) {
         const pick = currentArtPick;
@@ -1707,6 +1726,7 @@
 
     ambientEl.hidden = false;
     document.body.classList.add('is-ambient-open');
+    syncHomeFrameLock();
     document.getElementById('phAfVinylCard')?.classList.remove('is-expanded');
     document.getElementById('phAfVinylCard')?.setAttribute('aria-expanded', 'false');
     try { ambientEl.focus({ preventScroll: true }); } catch {}
@@ -1744,7 +1764,7 @@
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
     }
-    setHomeFrameVisibility(true);
+    syncHomeFrameLock();
   }
 
   // ── Feature #7: Morning Communication (朝コミュ) Embedded Story Player ──

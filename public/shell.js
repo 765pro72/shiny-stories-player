@@ -757,6 +757,8 @@
         clearTimeout(e.underlayTimer);
         if (e !== nextEntry) {
           e.iframe.classList.remove('is-active', 'is-underlay', 'is-priming', 'is-preraster');
+          e.iframe.inert = true;
+          e.iframe.style.pointerEvents = 'none';
         }
       }
 
@@ -764,11 +766,14 @@
         notifyFrameVisibility(prevPage, false);
       }
 
+      const modalLocked = Boolean(document.querySelector('.ph-ambient-frame:not([hidden]), .ph-backdrop:not([hidden])'));
       nextEntry.iframe.classList.remove('is-underlay', 'is-priming', 'is-preraster');
       syncFrameThemeAndFont(nextEntry.iframe);
       nextEntry.iframe.classList.add('is-active');
+      nextEntry.iframe.inert = modalLocked;
+      nextEntry.iframe.style.pointerEvents = modalLocked ? 'none' : '';
       syncDocumentTitle(nextEntry.iframe);
-      notifyFrameVisibility(target.page, true);
+      notifyFrameVisibility(target.page, !modalLocked);
 
       // Pure overlay shared-element Music Capsule <-> Bottom .player-dock pill glide (Desktop full morph; mobile skips heavy overlay for 60fps)
       if (isMusicMorph && !isMobileShell) {
