@@ -78,19 +78,40 @@ if(typeof $('#wardrobe')?.addEventListener==='function')$('#wardrobe').addEventL
 downloadAll.onclick=async()=>{if(!window.desktop?.downloadAll)return notice('当前为浏览器预览；请在桌面版中使用一键离线下载。');try{const current=await window.desktop.getDownloadState?.();if(current&&current.running){$('#notice').textContent=describeDownload(current);watchDownload();return}downloadAll.disabled=true;notice('正在检查本机离线资源…');const r=await window.desktop.downloadAll();if(r&&r.summary){finishDownload(r);return}downloadAll.textContent='下载中…';watchDownload()}catch(e){$('#notice').textContent='离线下载失败，已下载文件会保留：'+e.message}finally{downloadAll.disabled=false}};
 (window.desktop?.getDownloadState?.()||Promise.resolve(null)).then(s=>{if(!s)return;renderDownload(s);if(s.running){downloadAll.textContent='下载中…';$('#notice').textContent=describeDownload(s);watchDownload()}else if(s.interrupted||(s.summary&&!s.summary.complete)){downloadAll.textContent='继续下载离线资源'}}).catch(()=>{});
 window.desktop?.onDownloadProgress?.(t=>$('#notice').textContent=t);
-// Each desktop launch checks small revision indexes and silently updates in background when changes exist.
+// Each desktop/mobile launch checks small revision indexes and silently updates in background when changes exist.
 let startupCheck=null;
+const clearUpdateBadges=()=>{
+ announcement.classList.remove('has-update');
+ const sm=announcement.querySelector('small');if(sm)sm.textContent='公告';
+ announcement.title='';
+ document.querySelectorAll('#update').forEach(btn=>btn.classList.remove('has-update'));
+};
+window.addEventListener('content-updated',clearUpdateBadges);
 if(window.desktop?.checkUpdates)setTimeout(async()=>{
  try{
   startupCheck=await window.desktop.checkUpdates();
-  const changed=startupCheck.sources?.filter(s=>s.changed||s.newStories||s.newVoices)||[];
-  if(changed.length){
+  const changed=startupCheck?.sources?.filter(s=>s.changed===true||s.newStories>0||s.newVoices>0||s.newAssets>0)||[];
+  const hasPending=Boolean(startupCheck?.newStories?.length||startupCheck?.newVoices?.length||startupCheck?.newAssets?.length);
+  if(!startupCheck?.offline&&(changed.length||hasPending)){
    announcement.classList.add('has-update');
    announcement.querySelector('small').textContent='有更新';
-   announcement.title='检测到公开资料有新版本，点击左侧“更新”即可同步';
+   announcement.title='检测到公开资料有新版本，正在后台自动同步';
+   document.querySelectorAll('#update').forEach(btn=>btn.classList.add('has-update'));
+   if(window.desktop?.startUpdate){
+    const st=await window.desktop.getUpdateState?.().catch(()=>null);
+    if(st?.status!=='running'){
+     const fp=JSON.stringify({r:startupCheck.revisions||{},c:changed.map(s=>[s.name,s.revision,s.newStories,s.newVoices,s.newAssets]),p:hasPending});
+     let lastAttempt=null;
+     try{lastAttempt=JSON.parse(localStorage.getItem('shiny.lastAutoUpdateAttempt')||'null');}catch{}
+     if(!lastAttempt||lastAttempt.fp!==fp||(Date.now()-Number(lastAttempt.at||0))>1800000){
+      try{localStorage.setItem('shiny.lastAutoUpdateAttempt',JSON.stringify({fp,at:Date.now()}));}catch{}
+      await window.desktop.startUpdate();
+     }
+    }
+   }
   }
  }catch(e){startupCheck={sources:[{name:'检查',error:e.message}]};}
-},3800);
+},2200);
 announcement.addEventListener('click',()=>{
  if(!startupCheck)return;const labels={official:'官方资源索引','ShinyGroup/SCTranslationData':'社区汉化资料','ShinyColorsDB/ShinyColorsDB-Album':'公开剧情目录'};
  const lines=startupCheck.offline?['启动检查：当前为离线模式。']:['','启动自动检查：'+new Date(startupCheck.checkedAt).toLocaleString(),...(startupCheck.sources||[]).map(s=>(labels[s.name]||s.name)+'：'+(s.error?'检查失败，保留本地内容':s.newStories||s.newVoices?'新增脚本 '+s.newStories+' 个、语音 '+s.newVoices+' 条（待整理）':s.changed===true?'检测到变化':s.changed===false?'未变化':'已建立检查基线')),'官方索引变化可能涉及任意资源，不等同于已确认新增剧情或语音。点“更新”更新公开目录；素材仍由下载按钮保存。'];

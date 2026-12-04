@@ -190,13 +190,19 @@
             window.desktop.checkUpdates().catch(() => null),
             new Promise(r => setTimeout(() => r(null), timeoutMs))
           ]);
-          if (checkResult?.newStories?.length || checkResult?.sources?.some(s => s.hasUpdate)) {
+          const hasUpdate = Boolean(
+            checkResult && !checkResult.offline && (
+              (checkResult.newStories?.length || checkResult.newVoices?.length || checkResult.newAssets?.length) ||
+              checkResult.sources?.some(s => s.changed === true || s.hasUpdate || s.newStories > 0 || s.newVoices > 0 || s.newAssets > 0)
+            )
+          );
+          if (hasUpdate) {
             document.querySelectorAll('#update').forEach(btn => {
               btn.classList.add('has-update');
-              btn.title = '发现新内容更新！点击更新';
+              btn.title = '发现新内容更新！正在后台自动同步';
             });
             if (!birthdayIdol && !isProducerBirthday) {
-              setStatus('发现新内容更新 · 准备就绪', '发现新剧情更新');
+              setStatus('发现新内容更新 · 正在后台自动同步', '发现新剧情更新');
             }
           } else if (!birthdayIdol && !isProducerBirthday) {
             setStatus('公开资料已是最新 · 准备就绪');
