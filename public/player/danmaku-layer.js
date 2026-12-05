@@ -188,10 +188,11 @@
     return best;
   }
 
-  function spawnDanmaku(item) {
+  function spawnDanmaku(item, { forceBurst = false } = {}) {
     if (!settings.enabled || !item || !item.text) return;
     if (isTypeBlocked(item) || isBlocked(item.text)) return;
-    if (activeNodes.size >= (Number(settings.maxOnScreen) || 24)) return;
+    const cap = forceBurst ? Math.max(Number(settings.maxOnScreen) || 24, 36) : (Number(settings.maxOnScreen) || 24);
+    if (activeNodes.size >= cap) return;
     const stage = ensureStage();
     syncStageBounds();
 
@@ -204,7 +205,7 @@
     const laneH = Math.round(fontPx * 1.42);
     const laneCount = Math.max(2, Math.floor(stageH / laneH));
     const now = performance.now();
-    const allowOverlap = settings.antiOverlap === false;
+    const allowOverlap = forceBurst || settings.antiOverlap === false;
 
     const mode = Number(item.mode) || 1;
     let chosenLane = -1;
@@ -340,11 +341,31 @@
   function scheduleStep(stepIndex) {
     const prevScheduled = lastScheduledStep;
     const isForwardAdvance = prevScheduled >= 0 && stepIndex > prevScheduled && (stepIndex - prevScheduled) <= 8;
-    const carryover = (isForwardAdvance && settings.enabled && !isPaused) ? pendingTimers.map(e => e.item) : [];
+    const carryover = [];
+    if (isForwardAdvance && settings.enabled && !isPaused) {
+      for (const e of pendingTimers) carryover.push(e.item);
+      for (let s = prevScheduled + 1; s < stepIndex; s++) {
+        if (byStep.has(s)) {
+          for (const item of byStep.get(s)) carryover.push(item);
+        }
+      }
+    }
     lastScheduledStep = stepIndex;
     clearTimers();
     if (carryover.length) {
-      for (const item of carryover.slice(0, 4)) spawnDanmaku(item);
+      carryover.forEach((item, idx) => {
+        if (idx < 6 || carryover.length <= 6) {
+          spawnDanmaku(item, { forceBurst: true });
+        } else {
+          const jitter = Math.min(180, (idx - 5) * 24);
+          const entry = { item, remainingMs: jitter, startedAt: performance.now(), tid: 0 };
+          entry.tid = setTimeout(() => {
+            pendingTimers = pendingTimers.filter(x => x !== entry);
+            spawnDanmaku(entry.item, { forceBurst: true });
+          }, jitter);
+          pendingTimers.push(entry);
+        }
+      });
     }
     if (!settings.enabled || !byStep.has(stepIndex)) return;
     const list = byStep.get(stepIndex);

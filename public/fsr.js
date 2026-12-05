@@ -17,7 +17,8 @@
   float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 
   vec3 tap(vec2 ij) {
-    return texture(uSource, clamp((ij + 0.5) / uSrcSize, vec2(0.0), vec2(1.0))).rgb;
+    vec4 s = texture(uSource, clamp((ij + 0.5) / uSrcSize, vec2(0.0), vec2(1.0)));
+    return s.a > 0.004 ? clamp(s.rgb / s.a, 0.0, 1.0) : vec3(0.0);
   }
 
   void easuSet(inout vec2 dir, inout float len, vec2 pp, bool biS, bool biT, bool biU, bool biV,
@@ -153,7 +154,7 @@
     vec3 lobeRGB = max(-hitMin, hitMax);
     float lobe = max(-0.1875, min(max(lobeRGB.r, max(lobeRGB.g, lobeRGB.b)), 0.0)) * uSharpness * noise;
     vec3 col = clamp((b * lobe + d * lobe + f * lobe + h * lobe + e) / (4.0 * lobe + 1.0), 0.0, 1.0);
-    fragColor = vec4(col, cc.a);
+    fragColor = vec4(col * cc.a, cc.a);
   }`;
 
   const SHARPNESS_BY_LEVEL = {
@@ -191,7 +192,7 @@
       canvas.height = this.outH;
       this.gl = canvas.getContext('webgl2', {
         alpha: true,
-        premultipliedAlpha: false,
+        premultipliedAlpha: true,
         antialias: false,
         preserveDrawingBuffer: true
       });
