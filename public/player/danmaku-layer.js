@@ -49,6 +49,8 @@
   let sources = [];
   let totalCount = 0;
   let canRefresh = false;
+  let isResolving = false;
+  let destroyed = false;
   let isPaused = false;
   let lastDialogueStep = -1;
   let lastScheduledStep = -1;
@@ -407,6 +409,7 @@
     stepOffset = loadStepOffset();
     sources = Array.isArray(data.sources) ? data.sources : [];
     canRefresh = Boolean(data.canRefresh || sources.length);
+    isResolving = Boolean(data.resolving);
     const items = Array.isArray(data.items) ? data.items : [];
     allItems = items.slice().sort((a, b) => (Number(a.step) - Number(b.step)) || ((a.delayMs || 0) - (b.delayMs || 0)));
     totalCount = items.length;
@@ -421,10 +424,10 @@
       toolbarToggleBtn.classList.toggle('is-on', !!settings.enabled);
       toolbarToggleBtn.setAttribute('aria-pressed', String(!!settings.enabled));
     }
-    const label = totalCount > 0 ? `⚙ 弹幕 ${totalCount}` : '⚙ 弹幕';
+    const label = totalCount > 0 ? `⚙ 弹幕 ${totalCount}` : (isResolving ? '⚙ 弹幕…' : '⚙ 弹幕');
     if (toolbarBtn) toolbarBtn.textContent = label;
-    if (fsBtn) fsBtn.textContent = totalCount > 0 ? `💬 弹幕 ${totalCount}` : '💬 弹幕';
-    if (standaloneBtn) standaloneBtn.textContent = totalCount > 0 ? `💬 弹幕 ${totalCount}` : '💬 弹幕';
+    if (fsBtn) fsBtn.textContent = totalCount > 0 ? `💬 弹幕 ${totalCount}` : (isResolving ? '💬 弹幕…' : '💬 弹幕');
+    if (standaloneBtn) standaloneBtn.textContent = totalCount > 0 ? `💬 弹幕 ${totalCount}` : (isResolving ? '💬 弹幕…' : '💬 弹幕');
   }
 
   function isActivePlayerFrame() {
@@ -1335,20 +1338,25 @@
           scheduleStep(curStep);
         }
         if (data.canRefresh || data.resolving) {
-          for (const waitMs of [2500, 6000]) {
-            setTimeout(async () => {
-              try {
-                const r2 = await fetch('/api/danmaku?key=' + encodeURIComponent(key), { cache: 'no-store' });
-                if (r2.ok) {
-                  const d2 = await r2.json();
-                  if ((d2.items?.length || 0) > totalCount || (d2.sources?.length || 0) > sources.length) {
-                    ingestPayload(d2);
-                    const stepNow = getCurrentActiveStep();
-                    if (stepNow >= 0 && byStep.has(stepNow)) scheduleStep(stepNow);
-                  }
-                }
-              } catch {}
-            }, waitMs);
+          for (const waitMs of [1500, 2000, 2500, 3000, 4000, 5000]) {
+            await new Promise(r => setTimeout(r, waitMs));
+            if (destroyed) break;
+            try {
+              const r2 = await fetch('/api/danmaku?key=' + encodeURIComponent(key), { cache: 'no-store' });
+              if (!r2.ok) continue;
+              const d2 = await r2.json();
+              const gotNew = (d2.items?.length || 0) > totalCount || (d2.sources?.length || 0) > sources.length;
+              if (gotNew || Boolean(d2.resolving) !== isResolving) {
+                ingestPayload(d2);
+                const stepNow = getCurrentActiveStep();
+                if (gotNew && stepNow >= 0 && byStep.has(stepNow)) scheduleStep(stepNow);
+              }
+              if (gotNew || (!d2.resolving && !d2.found)) break;
+            } catch {}
+          }
+          if (isResolving) {
+            isResolving = false;
+            updateTriggers();
           }
         }
       }
@@ -1374,6 +1382,7 @@
   window.addEventListener('scenario-end', () => { lastScheduledStep = -1; clearTimers(); });
   window.addEventListener('resize', syncStageBounds);
   window.addEventListener('pagehide', () => {
+    destroyed = true;
     clearTimers();
     clearActiveNodes();
     try { stageResizeObserver?.disconnect(); } catch {}

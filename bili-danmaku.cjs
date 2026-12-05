@@ -1427,6 +1427,33 @@ async function searchBiliVideoFallback(storyMetaOrKeyword) {
         return { bvid: item.bvid, title: item.title };
       }
     }
+    const rawTokens = `${groupName} ${storyMeta?.title || ''}`
+      .replace(/[【】「」『』（）()\[\]、，。·・:：!！?？\s]+/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .map(t => normMatchTitle(t))
+      .filter(t => t.length >= 2 && !/^(闪耀色彩|偶像大师|第?\d+话|第?\d+集|篇|剧情|活动)$/.test(t));
+    if (rawTokens.length) {
+      let bestItem = null;
+      let bestScore = 0;
+      for (const item of list) {
+        if (!item.bvid) continue;
+        if (/Song for Prism|シャニソン|棱镜之歌|手办|实物|教学|教程|开箱|抽卡|MV|直拍|攻略/i.test(item.title)) continue;
+        const nt = normMatchTitle(item.title);
+        const hasIdol = idolNorm ? nt.includes(idolNorm) : false;
+        if (idolNorm && !hasIdol) continue;
+        let hits = 0;
+        for (const tk of rawTokens) {
+          if (nt.includes(tk)) hits++;
+        }
+        const score = (hasIdol ? 2 : 0) + hits;
+        if ((idolNorm ? hits >= 1 : hits >= 2) && score > bestScore) {
+          bestScore = score;
+          bestItem = item;
+        }
+      }
+      if (bestItem) return { bvid: bestItem.bvid, title: bestItem.title };
+    }
   } catch {}
   return null;
 }

@@ -125,8 +125,15 @@
     const savedTime = parseFloat(localStorage.getItem('shiny.bgMusicCurrentTime') || '0');
     let wasPlaying = localStorage.getItem('shiny.bgMusicPlaying') === 'true';
 
-    // User requirement: 仅在打开剧情播放器时自动暂停音乐；回到主界面不暂停歌，并自动在偶像对话时压低音量
-    if (isPlayerPage) {
+    // Fresh app launch should stay silent by default; only resume within an active session
+    let isFreshLaunch = false;
+    try {
+      if (!sessionStorage.getItem('shiny.bgMusicSessionStarted')) {
+        sessionStorage.setItem('shiny.bgMusicSessionStarted', '1');
+        isFreshLaunch = true;
+      }
+    } catch {}
+    if (isFreshLaunch || isPlayerPage) {
       wasPlaying = false;
       localStorage.setItem('shiny.bgMusicPlaying', 'false');
     }
