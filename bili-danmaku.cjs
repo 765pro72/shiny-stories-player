@@ -397,6 +397,83 @@ function detectBestBranchOrder({ script, branchInfo, rawDanmaku = [], winStart =
   };
 }
 
+function detectBestTimeOffset({ script, tracks = [], totalSec = 0, rawDanmaku = [], winStart = 0, scale = 1, transMap = null, maxShiftSec = 20 }) {
+  if (!Array.isArray(script) || !Array.isArray(tracks) || tracks.length < 4 || !Array.isArray(rawDanmaku) || rawDanmaku.length < 3) {
+    return { offsetSec: 0, autoCalibrated: false, score: 0, zeroScore: 0 };
+  }
+  const getTrans = (row) => {
+    if (!transMap || !row) return '';
+    return (row.id && transMap.byId.get(String(row.id)))
+      || (row.text && transMap.byText.get(String(row.text).replace(/\r\n/g, '\n').trim()))
+      || '';
+  };
+  const trackBgs = tracks.map(tr => {
+    const row = script[tr.step];
+    if (!row) return new Set();
+    return new Set([...extractBigrams(row.text), ...extractBigrams(getTrans(row))]);
+  });
+  const df = new Map();
+  for (const s of trackBgs) {
+    for (const bg of s) df.set(bg, (df.get(bg) || 0) + 1);
+  }
+  const effScale = Math.max(0.01, Number(scale) || 1);
+  const winEnd = winStart + Math.max(1, Number(totalSec) || 0) * effScale;
+  const winDms = [];
+  for (const dm of rawDanmaku) {
+    if (dm.time >= winStart - maxShiftSec - 4 && dm.time <= winEnd + maxShiftSec + 4) {
+      const bgs = extractBigrams(dm.text);
+      if (bgs.size > 0) winDms.push({ time: dm.time, bgs });
+    }
+  }
+  if (winDms.length < 3) {
+    return { offsetSec: 0, autoCalibrated: false, score: 0, zeroScore: 0 };
+  }
+
+  let bestD = 0;
+  let bestScore = -Infinity;
+  let bestHits = 0;
+  let zeroScore = 0;
+  for (let d = -maxShiftSec; d <= maxShiftSec; d += 1) {
+    let score = 0;
+    let hits = 0;
+    let trIdx = 0;
+    for (const dm of winDms) {
+      const localT = (dm.time - (winStart + d)) / effScale;
+      if (localT < 0 || localT > totalSec + 3.0) continue;
+      while (trIdx + 1 < tracks.length && tracks[trIdx].end + 2.5 < localT) {
+        trIdx++;
+      }
+      const tr = tracks[trIdx];
+      if (!tr || localT < tr.start || localT > tr.end + 2.5) continue;
+      const tb = trackBgs[trIdx];
+      if (!tb.size) continue;
+      let dmHit = 0;
+      for (const bg of dm.bgs) {
+        if (tb.has(bg)) dmHit += 1 / (df.get(bg) || 1);
+      }
+      if (dmHit > 0) {
+        score += Math.min(2.0, dmHit);
+        hits++;
+      }
+    }
+    const adj = score - Math.abs(d) * 0.02;
+    if (d === 0) zeroScore = adj;
+    if (adj > bestScore) {
+      bestScore = adj;
+      bestD = d;
+      bestHits = hits;
+    }
+  }
+
+  const autoCalibrated = bestD !== 0 && bestHits >= 2 && bestScore >= 3.0 && bestScore >= zeroScore + 1.8;
+  return {
+    offsetSec: autoCalibrated ? bestD : 0,
+    autoCalibrated,
+    score: autoCalibrated ? bestScore : zeroScore,
+    zeroScore
+  };
+}
+
 function parseBvidInput(input) {
   const raw = String(input || '').trim();
   const bvMatch = raw.match(/BV[0-9A-Za-z]{10}/);
@@ -619,6 +696,7 @@ function alignDanmakuForStory({ key, script, cacheRoots = [], dataRoots = [], bv
   }
 
   const rawList = parseDanmakuXml(xml);
+  const transMap = loadLocalTranslationMap(key, dataRoots);
   const explicitOrder = branchInfo.hasBranches ? parseBranchOrder(branchOrder, branchInfo.branches.length) : null;
   if (branchInfo.hasBranches && explicitOrder) {
     if (resolvedMode === 'replay') {
@@ -633,7 +711,6 @@ function alignDanmakuForStory({ key, script, cacheRoots = [], dataRoots = [], bv
     }
   } else if (branchInfo.hasBranches && resolvedMode === 'all') {
     const preScale = all.totalSec > 0 ? (rawDur / all.totalSec) : 1;
-    const transMap = loadLocalTranslationMap(key, dataRoots);
     const det = detectBestBranchOrder({
       script,
       branchInfo,
@@ -654,19 +731,22 @@ function alignDanmakuForStory({ key, script, cacheRoots = [], dataRoots = [], bv
   const scale = totalSec > 0 ? (videoDur / totalSec) : 1;
   const ratio = videoDur > 0 ? (totalSec / videoDur) : 1;
   const confidence = (ratio >= 0.85 && ratio <= 1.18) ? 'high' : (ratio >= 0.72 && ratio <= 1.32) ? 'medium' : 'low';
+  const offsetRes = detectBestTimeOffset({ script, tracks, totalSec, rawDanmaku: rawList, winStart: 0, scale, transMap });
+  const effShiftSec = offsetRes.offsetSec || 0;
   const items = [];
 
   if (tracks.length) {
     let cursor = 0;
     for (const dm of rawList) {
-      while (cursor + 1 < tracks.length && tracks[cursor].end * scale < dm.time) {
+      const adjTime = dm.time - effShiftSec;
+      while (cursor + 1 < tracks.length && tracks[cursor].end * scale < adjTime) {
         cursor++;
       }
       const tr = tracks[cursor];
       const sStart = tr.start * scale;
       const sEnd = tr.end * scale;
       const capMs = Math.min(6500, Math.max(2500, Math.round((sEnd - sStart) * 1000)));
-      const rawDelay = Math.round((dm.time - sStart) * 1000);
+      const rawDelay = Math.round((adjTime - sStart) * 1000);
       const delayMs = Math.max(0, Math.min(capMs, rawDelay));
       items.push({
         step: tr.step,
@@ -691,6 +771,7 @@ function alignDanmakuForStory({ key, script, cacheRoots = [], dataRoots = [], bv
       part,
       branchMode: resolvedMode,
       ...(resolvedOrderStr ? { branchOrder: resolvedOrderStr, branchOrderAuto: resolvedOrderAuto } : {}),
+      ...(effShiftSec ? { autoOffsetSec: effShiftSec } : {}),
       duration: Math.round(videoDur),
       simDuration: Number(totalSec.toFixed(1)),
       ratio: Number(ratio.toFixed(3)),
@@ -1131,11 +1212,11 @@ function alignConcatenatedDanmaku({ episodes, cacheRoots = [], dataRoots = [], b
     const winEnd = seg.segEnd * scale;
     let resolvedOrderStr = '';
     let resolvedOrderAuto = false;
+    const transMap = loadLocalTranslationMap(seg.key, dataRoots);
     if (seg.branchInfo?.hasBranches) {
       const explicitOrder = parseBranchOrder(branchOrderByKey?.[seg.key], seg.branchInfo.branches.length);
       let chosenOrder = explicitOrder;
       if (!chosenOrder) {
-        const transMap = loadLocalTranslationMap(seg.key, dataRoots);
         const det = detectBestBranchOrder({
           script: seg.script,
           branchInfo: seg.branchInfo,
@@ -1152,12 +1233,16 @@ function alignConcatenatedDanmaku({ episodes, cacheRoots = [], dataRoots = [], b
       resolvedOrderStr = chosenOrder.map(i => i + 1).join('-');
     }
     const tracks = seg.tl.tracks;
+    const offsetRes = detectBestTimeOffset({ script: seg.script, tracks, totalSec: seg.tl.totalSec, rawDanmaku: rawList, winStart, scale, transMap });
+    const effShiftSec = offsetRes.offsetSec || 0;
+    const effWinStart = winStart + effShiftSec;
+    const effWinEnd = winEnd + effShiftSec;
     const items = [];
     if (tracks.length) {
       let trIdx = 0;
       for (const dm of rawList) {
-        if (dm.time < winStart - 1.5 || dm.time > winEnd + 1.5) continue;
-        const localT = Math.max(0, (dm.time - winStart) / Math.max(0.01, scale));
+        if (dm.time < effWinStart - 1.5 || dm.time > effWinEnd + 1.5) continue;
+        const localT = Math.max(0, (dm.time - effWinStart) / Math.max(0.01, scale));
         while (trIdx + 1 < tracks.length && tracks[trIdx].end < localT) {
           trIdx++;
         }
@@ -1188,6 +1273,7 @@ function alignConcatenatedDanmaku({ episodes, cacheRoots = [], dataRoots = [], b
         title,
         part,
         ...(resolvedOrderStr ? { branchMode: 'all', branchOrder: resolvedOrderStr, branchOrderAuto: resolvedOrderAuto } : {}),
+        ...(effShiftSec ? { autoOffsetSec: effShiftSec } : {}),
         duration: Math.round(videoDur),
         simDuration: Number(totalConcatSec.toFixed(1)),
         ratio: Number(ratio.toFixed(3)),
@@ -2063,6 +2149,7 @@ module.exports = {
   resolveAndAlignStoryDanmaku,
   isCorruptUnsplitPayload,
   detectBestBranchOrder,
+  detectBestTimeOffset,
   parseBranchOrder,
   loadLocalTranslationMap
 };

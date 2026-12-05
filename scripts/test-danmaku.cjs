@@ -594,7 +594,25 @@ async function main() {
     });
     assert.strictEqual(refreshed.payload.sources[0].splitEpisodes, 5);
     assert.strictEqual(refreshed.payload.sources[0].splitIndex, 1);
-    console.log('PASS selectStoryDanmakuSource single-P concat split + sibling save + concatSegment override + refreshStoryDanmaku');
+
+    const ep4 = await biliDanmaku.selectStoryDanmakuSource({
+      key: 'produce_events/202000404.json',
+      bvid: 'BV1Ut4y117XJ',
+      mode: 'replace',
+      branchMode: 'auto',
+      save: false,
+      catalog: catalogArr,
+      cacheRoots: [cacheDir],
+      dataRoots: [path.join(root, 'data')],
+      danmakuRoots: []
+    });
+    assert(Number(ep4.sources[0].autoOffsetSec) < 0, `Expected negative autoOffsetSec on 4こめ, got ${ep4.sources[0].autoOffsetSec}`);
+    const higuchiDm = ep4.items.find(x => String(x.text || '').includes('樋口好像发了什么过来'));
+    assert(higuchiDm && higuchiDm.step >= 11 && higuchiDm.step <= 15, `Expected 樋口弹幕 near step 13, got ${higuchiDm?.step}`);
+    console.log('PASS selectStoryDanmakuSource single-P concat split + sibling save + concatSegment override + refreshStoryDanmaku + autoOffsetSec:', {
+      autoOffsetSec: ep4.sources[0].autoOffsetSec,
+      higuchiStep: higuchiDm.step
+    });
   } finally {
     try { fs.rmSync(tmpSplitDir, { recursive: true, force: true }); } catch {}
   }
