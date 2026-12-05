@@ -64,22 +64,30 @@
   }
 
   function setGuideView(mode) {
-    const isEvents = mode === 'events';
-    document.body.classList.toggle('events-view-active', isEvents);
+    const viewMode = mode === 'events' ? 'events' : (mode === 'special' ? 'special' : 'overview');
+    document.body.classList.toggle('events-view-active', viewMode === 'events');
+    document.body.classList.toggle('special-view-active', viewMode === 'special');
     const showcase = document.getElementById('eventShowcase');
-    if (showcase) showcase.hidden = !isEvents;
+    const specialShowcase = document.getElementById('specialShowcase');
+    if (showcase) showcase.hidden = viewMode !== 'events';
+    if (specialShowcase) specialShowcase.hidden = viewMode !== 'special';
+    if (viewMode === 'events') {
+      requestAnimationFrame(() => document.querySelector('#eventShowcase .event-unit-pills')?._marqueeCtrl?.measure());
+    } else if (viewMode === 'special') {
+      requestAnimationFrame(() => document.querySelector('#specialShowcase .event-unit-pills')?._marqueeCtrl?.measure());
+    }
     document.querySelectorAll('.guide-view-tab[data-guide-view]').forEach(btn => {
-      const active = btn.dataset.guideView === (isEvents ? 'events' : 'overview');
+      const active = btn.dataset.guideView === viewMode;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-selected', String(active));
     });
     try {
       const url = new URL(location.href);
-      if (isEvents) {
-        url.searchParams.set('view', 'events');
-        url.hash = '';
-      } else {
+      if (viewMode === 'overview') {
         url.searchParams.delete('view');
+      } else {
+        url.searchParams.set('view', viewMode);
+        url.hash = '';
       }
       history.replaceState(null, '', url.pathname + url.search + url.hash);
     } catch {}
@@ -206,19 +214,35 @@
 
     const shell = el('div', '', 'event-detail-shell');
     const hero = el('div', '', 'event-detail-hero');
-    const bg = document.createElement('img');
-    bg.className = 'event-bg';
-    bg.src = ev.bgUrl;
-    bg.alt = ev.title;
-    const logo = document.createElement('img');
-    logo.className = 'event-logo';
-    logo.src = ev.logoUrl;
-    logo.alt = '';
-    logo.onerror = () => logo.remove();
+    hero.style.setProperty('--ev-color', ev.color || '#2b6e99');
+    const mountTypoHero = () => {
+      const typo = el('div', '', 'special-typographic-cover');
+      typo.dataset.code = ev.code || '';
+      typo.append(el('span', ev.unit || '特殊剧情', 'special-typo-cat'), el('span', ev.title, 'special-typo-title'));
+      hero.prepend(typo);
+    };
+    if (ev.bgUrl) {
+      const bg = document.createElement('img');
+      bg.className = 'event-bg';
+      bg.src = ev.bgUrl;
+      bg.alt = ev.title;
+      bg.onerror = () => { bg.remove(); mountTypoHero(); };
+      hero.append(bg, el('div', '', 'event-scrim'));
+      if (ev.logoUrl) {
+        const logo = document.createElement('img');
+        logo.className = 'event-logo';
+        logo.src = ev.logoUrl;
+        logo.alt = '';
+        logo.onerror = () => logo.remove();
+        hero.append(logo);
+      }
+    } else {
+      mountTypoHero();
+    }
     const closeBtn = el('button', '关闭 ×', 'event-detail-close');
     closeBtn.type = 'button';
     closeBtn.onclick = () => dialog.close();
-    hero.append(bg, el('div', '', 'event-scrim'), logo, closeBtn);
+    hero.append(closeBtn);
 
     const head = el('div', '', 'event-detail-head');
     const h2 = el('h2', ev.title);
@@ -405,27 +429,190 @@
 
     toolbar.append(searchInput, yearSel, sortSel, watchedSel, styleBtn);
 
-    const pills = el('div', '', 'event-unit-pills');
-    for (const u of UNIT_META) {
-      const count = u.key === 'all' ? allEvents.length : allEvents.filter(e => e.unit === u.key).length;
-      if (u.key !== 'all' && count === 0) continue;
-      const pill = el('button', `${u.label} (${count})`, 'event-unit-pill' + (state.unit === u.key ? ' active' : ''));
-      pill.type = 'button';
-      pill.style.setProperty('--pill-color', u.color);
-      pill.addEventListener('click', () => {
-        state.unit = u.key;
-        pills.querySelectorAll('.event-unit-pill').forEach(p => p.classList.remove('active'));
-        pill.classList.add('active');
+    const pills = el('div', '', 'event-unit-pills is-marquee');
+    const buildGroup = (isClone) => {
+      const grp = el('div', '', 'event-marquee-group');
+      if (isClone) grp.setAttribute('aria-hidden', 'true');
+      for (const u of UNIT_META) {
+        const count = u.key === 'all' ? allEvents.length : allEvents.filter(e => e.unit === u.key).length;
+        if (u.key !== 'all' && count === 0) continue;
+        const pill = el('button', `${u.label} (${count})`, 'event-unit-pill' + (state.unit === u.key ? ' active' : ''));
+        pill.type = 'button';
+        pill.dataset.unit = u.key;
+        if (isClone) pill.tabIndex = -1;
+        pill.style.setProperty('--pill-color', u.color);
+        grp.append(pill);
+      }
+      return grp;
+    };
+    const belt = el('div', '', 'event-marquee-belt');
+    belt.append(buildGroup(false), buildGroup(true));
+    pills.append(belt);
+
+    setupUnitMarquee(pills, root);
+
+    pills.querySelectorAll('.event-unit-pill').forEach(pill => {
+      pill.addEventListener('click', e => {
+        if (e.detail > 0 && pills.classList.contains('is-marquee') && pills._marqueeCtrl?.dragMoved) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        state.unit = pill.dataset.unit;
+        pills.querySelectorAll('.event-unit-pill').forEach(p => {
+          p.classList.toggle('active', p.dataset.unit === state.unit);
+        });
         renderShowcaseGrid();
       });
-      pills.append(pill);
-    }
+    });
 
     const grid = el('div', '', 'event-grid');
     grid.id = 'eventGrid';
 
     root.replaceChildren(header, toolbar, pills, grid);
     renderShowcaseGrid();
+    requestAnimationFrame(() => pills._marqueeCtrl?.measure());
+  }
+
+  function setupUnitMarquee(track, showcaseRoot) {
+    if (!track || track._marqueeCtrl) return;
+    const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const ctrl = {
+      offset: 0,
+      halfW: 0,
+      speedPxPerSec: 38,
+      hovering: false,
+      dragging: false,
+      dragMoved: false,
+      pointerId: null,
+      startX: 0,
+      lastX: 0,
+      velocity: 0,
+      lastTs: 0,
+      raf: 0,
+      resumeTimer: 0
+    };
+
+    const wrapOffset = () => {
+      if (ctrl.halfW <= 0) return;
+      ctrl.offset = ((ctrl.offset % ctrl.halfW) + ctrl.halfW) % ctrl.halfW;
+    };
+
+    const measure = () => {
+      const grp = track.querySelector('.event-marquee-group');
+      ctrl.halfW = grp ? grp.offsetWidth : 0;
+      wrapOffset();
+    };
+
+    const applyTransform = () => {
+      const belt = track.querySelector('.event-marquee-belt');
+      if (belt) belt.style.transform = `translate3d(${(-ctrl.offset).toFixed(2)}px, 0, 0)`;
+    };
+
+    const tick = (now) => {
+      ctrl.raf = requestAnimationFrame(tick);
+      if (document.hidden || showcaseRoot?.hidden || !track.classList.contains('is-marquee')) {
+        ctrl.lastTs = now;
+        return;
+      }
+      if (ctrl.halfW <= 0) measure();
+      if (ctrl.halfW <= 0) return;
+
+      const dt = ctrl.lastTs ? Math.min(0.05, (now - ctrl.lastTs) / 1000) : 0.016;
+      ctrl.lastTs = now;
+
+      if (ctrl.pointerId !== null) {
+        applyTransform();
+        return;
+      }
+
+      if (Math.abs(ctrl.velocity) > 0.35) {
+        ctrl.offset -= ctrl.velocity * dt;
+        ctrl.velocity *= Math.pow(0.06, dt);
+        wrapOffset();
+        applyTransform();
+        return;
+      } else {
+        ctrl.velocity = 0;
+      }
+
+      if (!ctrl.hovering && !reducedMotion) {
+        ctrl.offset += ctrl.speedPxPerSec * dt;
+        wrapOffset();
+        applyTransform();
+      }
+    };
+
+    track.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'mouse') ctrl.hovering = true;
+    });
+    track.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'mouse') ctrl.hovering = false;
+    });
+
+    track.addEventListener('pointerdown', (e) => {
+      if (!track.classList.contains('is-marquee')) return;
+      if (!e.isPrimary || e.button !== 0 || ctrl.pointerId !== null) return;
+      clearTimeout(ctrl.resumeTimer);
+      ctrl.pointerId = e.pointerId;
+      ctrl.dragMoved = false;
+      ctrl.startX = e.clientX;
+      ctrl.lastX = e.clientX;
+      ctrl.velocity = 0;
+      if (ctrl.halfW <= 0) measure();
+    });
+
+    track.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== ctrl.pointerId) return;
+      if (!ctrl.dragging) {
+        if (Math.abs(e.clientX - ctrl.startX) <= 5) return;
+        ctrl.dragging = true;
+        ctrl.dragMoved = true;
+        track.classList.add('is-dragging');
+        try { track.setPointerCapture(e.pointerId); } catch {}
+      }
+      const dx = e.clientX - ctrl.lastX;
+      ctrl.lastX = e.clientX;
+      ctrl.offset -= dx;
+      ctrl.velocity = dx * 28;
+      wrapOffset();
+      applyTransform();
+    });
+
+    const endDrag = (e) => {
+      if (e.pointerId !== ctrl.pointerId) return;
+      const wasDragging = ctrl.dragging;
+      ctrl.pointerId = null;
+      ctrl.dragging = false;
+      track.classList.remove('is-dragging');
+      if (wasDragging && track.hasPointerCapture(e.pointerId)) {
+        track.releasePointerCapture(e.pointerId);
+      }
+      if (e.type === 'pointercancel') ctrl.velocity = 0;
+      if (e.pointerType !== 'mouse') {
+        ctrl.hovering = true;
+        clearTimeout(ctrl.resumeTimer);
+        ctrl.resumeTimer = setTimeout(() => { ctrl.hovering = false; }, 1200);
+      }
+    };
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+
+    track.addEventListener('wheel', (e) => {
+      if (!track.classList.contains('is-marquee')) return;
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!delta) return;
+      e.preventDefault();
+      if (ctrl.halfW <= 0) measure();
+      ctrl.offset += delta * 0.7;
+      wrapOffset();
+      applyTransform();
+    }, { passive: false });
+
+    window.addEventListener('resize', measure, { passive: true });
+    ctrl.measure = measure;
+    track._marqueeCtrl = ctrl;
+    ctrl.raf = requestAnimationFrame(tick);
   }
 
   async function init() {
@@ -495,10 +682,245 @@
       };
     }).sort((a, b) => b.num - a.num);
 
+    const SPECIAL_CATS = [
+      { key: 'all', label: '全部特殊剧情', color: '#2b6e99' },
+      { key: '生日特别剧情', label: '生日特别剧情', color: '#ec4899' },
+      { key: '周年与纪念日', label: '周年与纪念日', color: '#8b5cf6' },
+      { key: '愚人节与特别企划', label: '愚人节与特别企划', color: '#0ea5e9' },
+      { key: '情人节 / 白情', label: '情人节 / 白情', color: '#f43f5e' },
+      { key: '圣诞 / 七夕 / 万圣', label: '圣诞 / 七夕 / 万圣', color: '#f59e0b' },
+      { key: '特别短剧', label: '特别短剧', color: '#10b981' }
+    ];
+    const SPECIAL_COLOR_MAP = new Map(SPECIAL_CATS.map(c => [c.key, c.color]));
+    const SPECIAL_BANNER_MISSING = new Set([11, 14, 16, 25, 34]);
+
+    const classifySpecial = (code, title) => {
+      if (/^490200[1-8]$|^4902101$/.test(code) || /生日/.test(title)) return '生日特别剧情';
+      if (/Anniversary|シャイニーの日|1stLIVE|15周年|PARTY|周年/i.test(title)) return '周年与纪念日';
+      if (/Endless×Loop|Secret×Rose|World×Code|Detective×Murder|ジ・エピソード|面談|愚人节/i.test(title)) return '愚人节与特别企划';
+      if (/情人节|ホワイトデー|白色情人节|季节活动|节日礼物/.test(title)) return '情人节 / 白情';
+      if (/圣诞|七夕|万圣|节日与纪念日/.test(title)) return '圣诞 / 七夕 / 万圣';
+      return '特别短剧';
+    };
+
+    const specialBannerUrl = (code) => {
+      if (!/^49010\d{2}$/.test(code)) return '';
+      const n = Number(code.slice(4));
+      if (n < 1 || n > 35 || SPECIAL_BANNER_MISSING.has(n)) return '';
+      return '/asset-original/images/content/special_communication_lists/album_banner/' + String(n).padStart(5, '0') + '.png';
+    };
+
+    const spMap = new Map();
+    for (const row of (catalog || [])) {
+      const m = String(row.key || '').match(/^special_communications\/(\d{7})/);
+      if (!m) continue;
+      const code = m[1];
+      if (!spMap.has(code)) {
+        spMap.set(code, { code, groupCounts: new Map(), episodes: [] });
+      }
+      const entry = spMap.get(code);
+      entry.episodes.push(row);
+      const g = row.group || '特别短剧';
+      entry.groupCounts.set(g, (entry.groupCounts.get(g) || 0) + 1);
+    }
+
+    const allSpecials = [...spMap.values()].map(sp => {
+      const bestGroup = [...sp.groupCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || sp.code;
+      const unit = classifySpecial(sp.code, bestGroup);
+      const episodes = sortEpisodes(sp.episodes);
+      const bUrl = specialBannerUrl(sp.code);
+      return {
+        num: Number(sp.code),
+        code: sp.code,
+        title: bestGroup,
+        unit,
+        color: SPECIAL_COLOR_MAP.get(unit) || '#2b6e99',
+        date: '',
+        bgUrl: bUrl,
+        logoUrl: '',
+        isSpecial: true,
+        episodes,
+        translatedCount: episodes.filter(ep => ep.translated).length
+      };
+    }).sort((a, b) => b.num - a.num);
+
+    const spState = { cat: 'all', sort: 'newest', watched: 'all', query: '' };
+
+    const createSpecialCard = (sp) => {
+      const card = el('article', '', 'event-card');
+      card.style.setProperty('--ev-color', sp.color);
+      card.tabIndex = 0;
+      card.setAttribute('role', 'button');
+      card.setAttribute('aria-label', `${sp.title}（${sp.unit}）`);
+
+      const wrap = el('div', '', 'event-cover-wrap is-special-banner');
+      const mountTypo = () => {
+        const typo = el('div', '', 'special-typographic-cover');
+        typo.dataset.code = sp.code.slice(-3);
+        typo.append(el('span', sp.unit, 'special-typo-cat'), el('span', sp.title, 'special-typo-title'));
+        wrap.prepend(typo);
+      };
+      if (sp.bgUrl) {
+        const bg = document.createElement('img');
+        bg.className = 'event-bg';
+        bg.loading = 'lazy';
+        bg.decoding = 'async';
+        bg.alt = sp.title;
+        bg.src = sp.bgUrl;
+        bg.onerror = () => { bg.remove(); mountTypo(); };
+        wrap.append(bg, el('div', '', 'event-scrim'));
+      } else {
+        mountTypo();
+      }
+
+      const badges = el('div', '', 'event-badges');
+      badges.append(el('span', '#' + sp.code, 'event-num-badge'));
+      const unitBadge = el('span', sp.unit, 'event-unit-badge');
+      unitBadge.style.setProperty('--ev-color', sp.color);
+      badges.append(unitBadge);
+
+      const watchedSet = getWatchedSet();
+      const done = sp.episodes.filter(ep => watchedSet.has(ep.key)).length;
+      const topRight = el('div', '', 'event-top-right');
+      if (done > 0) {
+        const doneAll = done >= sp.episodes.length;
+        topRight.append(el('span', doneAll ? '✓ 已看完' : `${done}/${sp.episodes.length}`, 'event-watched-badge' + (doneAll ? '' : ' is-partial')));
+      }
+      wrap.append(badges, topRight);
+
+      const body = el('div', '', 'event-card-body');
+      body.append(el('h3', sp.title, 'event-card-title'));
+      const foot = el('div', '', 'event-card-foot');
+      const transText = sp.translatedCount === sp.episodes.length ? '全汉化' : (sp.translatedCount > 0 ? `已译 ${sp.translatedCount}/${sp.episodes.length}` : '待汉化');
+      foot.append(el('span', `${sp.episodes.length} 话 · ${transText}`, 'event-card-meta'));
+
+      const nextEp = sp.episodes.find(ep => !watchedSet.has(ep.key)) || sp.episodes[0];
+      const playBtn = el('button', done > 0 && done < sp.episodes.length ? '▶ 继续' : '▶ 播放', 'event-play-btn');
+      playBtn.type = 'button';
+      playBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        if (nextEp) window.openStoryByKey?.(nextEp.key);
+      });
+      foot.append(playBtn);
+      body.append(foot);
+
+      card.append(wrap, body);
+      const openDetail = () => openEventDetail(sp);
+      card.addEventListener('click', openDetail);
+      card.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(); }
+      });
+      return card;
+    };
+
+    const renderSpecialGrid = () => {
+      const grid = document.getElementById('specialGrid');
+      const countEl = document.getElementById('specialShowcaseCount');
+      if (!grid) return;
+      const q = norm(spState.query);
+      const watchedSet = getWatchedSet();
+      const filtered = allSpecials.filter(sp => {
+        if (spState.cat !== 'all' && sp.unit !== spState.cat) return false;
+        if (spState.watched !== 'all') {
+          const done = sp.episodes.filter(ep => watchedSet.has(ep.key)).length;
+          if (spState.watched === 'watched' && done < sp.episodes.length) return false;
+          if (spState.watched === 'unwatched' && done >= sp.episodes.length) return false;
+        }
+        if (q) {
+          const hay = norm([sp.title, sp.unit, sp.code].join(' '));
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      }).sort((a, b) => spState.sort === 'oldest' ? a.num - b.num : b.num - a.num);
+
+      if (countEl) countEl.textContent = `显示 ${filtered.length} / ${allSpecials.length} 期特殊剧情`;
+      if (!filtered.length) {
+        grid.replaceChildren(el('div', '没有匹配到符合条件的特殊剧情，请尝试更换关键词或筛选条件。', 'event-empty'));
+        return;
+      }
+      const frag = document.createDocumentFragment();
+      for (const sp of filtered) frag.append(createSpecialCard(sp));
+      grid.replaceChildren(frag);
+    };
+
+    const buildSpecialShowcaseUI = () => {
+      const root = document.getElementById('specialShowcase');
+      if (!root) return;
+      const header = el('div', '', 'event-showcase-header');
+      const titleWrap = el('div');
+      titleWrap.append(el('p', 'SPECIAL COMMUNICATION ARCHIVE', 'eyebrow'), el('h2', '特殊剧情封面墙'));
+      const countEl = el('span', '', 'event-showcase-count');
+      countEl.id = 'specialShowcaseCount';
+      header.append(titleWrap, countEl);
+
+      const toolbar = el('div', '', 'event-toolbar');
+      const searchInput = document.createElement('input');
+      searchInput.type = 'search';
+      searchInput.placeholder = '搜索生日、周年、愚人节、节日剧情或编号…';
+      searchInput.value = spState.query;
+      searchInput.addEventListener('input', () => { spState.query = searchInput.value; renderSpecialGrid(); });
+
+      const sortSel = document.createElement('select');
+      sortSel.setAttribute('aria-label', '排序方式');
+      sortSel.append(new Option('最新编号优先', 'newest'), new Option('最早编号优先', 'oldest'));
+      sortSel.value = spState.sort;
+      sortSel.addEventListener('change', () => { spState.sort = sortSel.value; renderSpecialGrid(); });
+
+      const watchedSel = document.createElement('select');
+      watchedSel.setAttribute('aria-label', '观看状态筛选');
+      watchedSel.append(new Option('全部进度', 'all'), new Option('未看完', 'unwatched'), new Option('已看完', 'watched'));
+      watchedSel.value = spState.watched;
+      watchedSel.addEventListener('change', () => { spState.watched = watchedSel.value; renderSpecialGrid(); });
+
+      toolbar.append(searchInput, sortSel, watchedSel);
+
+      const pills = el('div', '', 'event-unit-pills is-marquee');
+      const buildGroup = (isClone) => {
+        const grp = el('div', '', 'event-marquee-group');
+        if (isClone) grp.setAttribute('aria-hidden', 'true');
+        for (const c of SPECIAL_CATS) {
+          const count = c.key === 'all' ? allSpecials.length : allSpecials.filter(s => s.unit === c.key).length;
+          if (c.key !== 'all' && count === 0) continue;
+          const pill = el('button', `${c.label} (${count})`, 'event-unit-pill' + (spState.cat === c.key ? ' active' : ''));
+          pill.type = 'button';
+          pill.dataset.unit = c.key;
+          if (isClone) pill.tabIndex = -1;
+          pill.style.setProperty('--pill-color', c.color);
+          grp.append(pill);
+        }
+        return grp;
+      };
+      const belt = el('div', '', 'event-marquee-belt');
+      belt.append(buildGroup(false), buildGroup(true));
+      pills.append(belt);
+      setupUnitMarquee(pills, root);
+
+      pills.querySelectorAll('.event-unit-pill').forEach(pill => {
+        pill.addEventListener('click', e => {
+          if (e.detail > 0 && pills.classList.contains('is-marquee') && pills._marqueeCtrl?.dragMoved) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+          spState.cat = pill.dataset.unit;
+          pills.querySelectorAll('.event-unit-pill').forEach(p => p.classList.toggle('active', p.dataset.unit === spState.cat));
+          renderSpecialGrid();
+        });
+      });
+
+      const grid = el('div', '', 'event-grid is-banner-mode');
+      grid.id = 'specialGrid';
+      root.replaceChildren(header, toolbar, pills, grid);
+      renderSpecialGrid();
+      requestAnimationFrame(() => pills._marqueeCtrl?.measure());
+    };
+
     const switcherBtns = document.querySelectorAll('.guide-view-tab[data-guide-view]');
     switcherBtns.forEach(btn => {
       if (btn.dataset.guideView === 'events') {
-        btn.textContent = `✦ 活动剧情 · 官方封面 (${allEvents.length})`;
+        btn.textContent = `✦ 游戏活动 (${allEvents.length})`;
+      } else if (btn.dataset.guideView === 'special') {
+        btn.textContent = `✦ 特殊剧情 (${allSpecials.length})`;
       }
       btn.addEventListener('click', () => setGuideView(btn.dataset.guideView));
     });
@@ -510,6 +932,13 @@
       document.getElementById('eventShowcase')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
 
+    const specialShortcut = document.getElementById('openSpecialShortcut');
+    specialShortcut?.addEventListener('click', e => {
+      e.preventDefault();
+      setGuideView('special');
+      document.getElementById('specialShowcase')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
     const detailDialog = document.getElementById('eventDetailDialog');
     detailDialog?.addEventListener('click', e => {
       if (e.target === detailDialog) detailDialog.close();
@@ -519,14 +948,18 @@
     document.getElementById('viewer')?.addEventListener('close', () => {
       renderPreviewStrip();
       renderShowcaseGrid();
+      renderSpecialGrid();
     });
 
     renderPreviewStrip();
     buildShowcaseUI();
+    buildSpecialShowcaseUI();
 
     const params = new URLSearchParams(location.search);
     if (params.get('view') === 'events') {
       setGuideView('events');
+    } else if (params.get('view') === 'special') {
+      setGuideView('special');
     }
   }
 
