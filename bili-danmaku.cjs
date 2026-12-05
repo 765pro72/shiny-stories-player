@@ -308,6 +308,18 @@ function buildOrderedAllTimeline(script, branchInfo, order, cacheRoots = []) {
   return buildTimelineForIndices(script, orderedIndices, cacheRoots, 2.0);
 }
 
+function buildOrderedReplayTimeline(script, branchInfo, order, cacheRoots = []) {
+  const { preIndices, branches, postIndices } = branchInfo;
+  const n = branches.length;
+  const validOrder = parseBranchOrder(order, n) || Array.from({ length: n }, (_, i) => i);
+  const replayIndices = [];
+  for (let pos = 0; pos < validOrder.length; pos++) {
+    if (pos > 0) replayIndices.push(null);
+    replayIndices.push(...preIndices, ...branches[validOrder[pos]].indices, ...postIndices);
+  }
+  return buildTimelineForIndices(script, replayIndices, cacheRoots);
+}
+
 function detectBestBranchOrder({ script, branchInfo, rawDanmaku = [], winStart = 0, scale = 1, cacheRoots = [], transMap = null }) {
   const n = branchInfo?.branches?.length || 0;
   const defaultOrder = Array.from({ length: n }, (_, i) => i);
@@ -607,24 +619,32 @@ function alignDanmakuForStory({ key, script, cacheRoots = [], dataRoots = [], bv
   }
 
   const rawList = parseDanmakuXml(xml);
-  if (branchInfo.hasBranches && resolvedMode === 'all') {
-    const explicitOrder = parseBranchOrder(branchOrder, branchInfo.branches.length);
-    let chosenOrder = explicitOrder;
-    if (!chosenOrder) {
-      const preScale = all.totalSec > 0 ? (rawDur / all.totalSec) : 1;
-      const transMap = loadLocalTranslationMap(key, dataRoots);
-      const det = detectBestBranchOrder({
-        script,
-        branchInfo,
-        rawDanmaku: rawList,
-        winStart: 0,
-        scale: preScale,
-        cacheRoots,
-        transMap
-      });
-      chosenOrder = det.order;
-      resolvedOrderAuto = det.autoDetected;
+  const explicitOrder = branchInfo.hasBranches ? parseBranchOrder(branchOrder, branchInfo.branches.length) : null;
+  if (branchInfo.hasBranches && explicitOrder) {
+    if (resolvedMode === 'replay') {
+      chosenTl = buildOrderedReplayTimeline(script, branchInfo, explicitOrder, cacheRoots);
+    } else if (resolvedMode === 'all' || String(branchMode || 'auto').toLowerCase() === 'auto') {
+      resolvedMode = 'all';
+      chosenTl = buildOrderedAllTimeline(script, branchInfo, explicitOrder, cacheRoots);
     }
+    if (resolvedMode === 'replay' || resolvedMode === 'all') {
+      resolvedOrderStr = explicitOrder.map(i => i + 1).join('-');
+      resolvedOrderAuto = false;
+    }
+  } else if (branchInfo.hasBranches && resolvedMode === 'all') {
+    const preScale = all.totalSec > 0 ? (rawDur / all.totalSec) : 1;
+    const transMap = loadLocalTranslationMap(key, dataRoots);
+    const det = detectBestBranchOrder({
+      script,
+      branchInfo,
+      rawDanmaku: rawList,
+      winStart: 0,
+      scale: preScale,
+      cacheRoots,
+      transMap
+    });
+    const chosenOrder = det.order;
+    resolvedOrderAuto = det.autoDetected;
     chosenTl = buildOrderedAllTimeline(script, branchInfo, chosenOrder, cacheRoots);
     resolvedOrderStr = chosenOrder.map(i => i + 1).join('-');
   }
@@ -939,28 +959,31 @@ async function refreshStoryDanmaku({
     let aligned = null;
     if (isMultiEpSingleP) {
       const storyMeta = (catalog || []).find(c => c.key === key) || null;
+      const savedSegIdx = Number(src.splitIndex) || 0;
       if (storyMeta) {
         const concat = await selectBestSinglePConcat({
-          key, storyMeta, catalog, script, getScript, cacheRoots, dataRoots, bvid: src.bvid, cid, page: 1, title, part, duration, xml, branchOrderByKey: src.branchOrder ? { [key]: src.branchOrder } : {}
+          key, storyMeta, catalog, script, getScript, cacheRoots, dataRoots, bvid: src.bvid, cid, page: 1, title, part, duration, xml, concatSegment: savedSegIdx, branchOrderByKey: src.branchOrder ? { [key]: src.branchOrder } : {}
         });
         if (concat && concat.confidence !== 'low' && concat.byKey.has(key)) {
           aligned = concat.byKey.get(key);
-          for (const [epKey, epPayload] of concat.byKey.entries()) {
-            state[epKey] = Date.now();
-            if (epKey === key) continue;
-            const epExisting = readStoryDanmaku(epKey, [userDanmakuDir, ...danmakuRoots]);
-            const epCorrupt = isCorruptUnsplitPayload(epExisting);
-            const epMerged = (epExisting && !epCorrupt) ? mergeDanmakuPayloads(epExisting, epPayload) : epPayload;
-            if (userDanmakuDir && (epCorrupt || !epExisting || (epMerged?.items?.length || 0) > (epExisting?.items?.length || 0))) {
-              writeStoryDanmaku(epKey, userDanmakuDir, epMerged);
-            }
-            if (userMapFile) {
-              const mapObj = ensureUserMap();
-              const prevArr = mapObj[epKey] || [];
-              const dedup = new Map(prevArr.map(s => [`${s.bvid}:${s.cid || s.page || 1}`, s]));
-              dedup.set(`${src.bvid}:${cid}`, { bvid: src.bvid, cid, page: 1, title, part, duration, splitEpisodes: concat.byKey.size, ...(Number(payload?.sources?.[0]?.splitIndex) > 0 ? { splitIndex: Number(payload.sources[0].splitIndex) } : {}) });
-              mapObj[epKey] = [...dedup.values()];
-              userMapDirty = true;
+          if (!savedSegIdx) {
+            for (const [epKey, epPayload] of concat.byKey.entries()) {
+              state[epKey] = Date.now();
+              if (epKey === key) continue;
+              const epExisting = readStoryDanmaku(epKey, [userDanmakuDir, ...danmakuRoots]);
+              const epCorrupt = isCorruptUnsplitPayload(epExisting);
+              const epMerged = (epExisting && !epCorrupt) ? mergeDanmakuPayloads(epExisting, epPayload) : epPayload;
+              if (userDanmakuDir && (epCorrupt || !epExisting || (epMerged?.items?.length || 0) > (epExisting?.items?.length || 0))) {
+                writeStoryDanmaku(epKey, userDanmakuDir, epMerged);
+              }
+              if (userMapFile) {
+                const mapObj = ensureUserMap();
+                const prevArr = mapObj[epKey] || [];
+                const dedup = new Map(prevArr.map(s => [`${s.bvid}:${s.cid || s.page || 1}`, s]));
+                dedup.set(`${src.bvid}:${cid}`, { bvid: src.bvid, cid, page: 1, title, part, duration, splitEpisodes: concat.byKey.size, ...(Number(epPayload?.sources?.[0]?.splitIndex) > 0 ? { splitIndex: Number(epPayload.sources[0].splitIndex) } : {}), ...(epPayload?.sources?.[0]?.branchOrder ? { branchOrder: epPayload.sources[0].branchOrder } : {}) });
+                mapObj[epKey] = [...dedup.values()];
+                userMapDirty = true;
+              }
             }
           }
         }
@@ -1939,7 +1962,7 @@ async function resolveAndAlignStoryDanmaku({
     const pg = pages[chosenIdx];
     const xml = await fetchBiliDanmakuXml(pg.cid);
     const aligned = alignDanmakuForStory({
-      key, script, cacheRoots, bvid: candidateBv, cid: pg.cid, page: chosenIdx + 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml, branchMode: 'auto'
+      key, script, cacheRoots, dataRoots, bvid: candidateBv, cid: pg.cid, page: chosenIdx + 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml, branchMode: 'auto'
     });
     const merged = existing ? mergeDanmakuPayloads(existing, aligned) : aligned;
     if (userDanmakuDir) {
@@ -1960,7 +1983,7 @@ async function resolveAndAlignStoryDanmaku({
   if ((singleRatio >= 0.72 && singleRatio <= 1.32) || siblings.length <= 1) {
     const xml = await fetchBiliDanmakuXml(pg.cid);
     const aligned = alignDanmakuForStory({
-      key, script, cacheRoots, bvid: candidateBv, cid: pg.cid, page: 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml
+      key, script, cacheRoots, dataRoots, bvid: candidateBv, cid: pg.cid, page: 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml
     });
     const merged = existing ? mergeDanmakuPayloads(existing, aligned) : aligned;
     if (userDanmakuDir) {

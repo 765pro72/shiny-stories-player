@@ -658,7 +658,7 @@
           bvid,
           page: Number(page) || 0,
           mode: mode === 'merge' ? 'merge' : 'replace',
-          branchMode: selectedBranchMode,
+          branchMode: Number(concatSegment) > 0 ? 'auto' : selectedBranchMode,
           concatSegment: Number(concatSegment) || 0,
           save: true
         })
@@ -666,6 +666,8 @@
       const j = await r.json();
       if (!j.ok) throw Error(j.error || '操作失败');
       ingestPayload({ ...j, canRefresh: true });
+      clearTimers();
+      clearActiveNodes();
       const curStep = getCurrentActiveStep();
       if (curStep >= 0 && byStep.has(curStep)) scheduleStep(curStep);
       const activeBvs = new Set((j.sources || []).map(s => s.bvid));
@@ -735,17 +737,24 @@
   async function applyBranchOrder(orderStr) {
     const curKey = window.ScenarioBridge?.key || '';
     if (!curKey || !orderStr) return;
+    const curSrc = sources[0] || {};
+    const isConcat = Number(curSrc.splitEpisodes) > 1;
+    const curPage = isConcat ? 0 : (Number(curSrc.page) || 0);
+    const curSeg = isConcat ? (Number(curSrc.splitIndex) || 0) : 0;
+    const curBranchMode = (curSrc.branchMode === 'replay') ? 'replay' : 'auto';
     statusMsg = `正在按分支顺序 ${orderStr.replace(/-/g, '→')} 重新对齐弹幕…`;
     if (isPanelOpen()) renderPanel();
     try {
       const r = await fetch('/api/danmaku/select', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: curKey, bvid: sources[0]?.bvid || '__current__', mode: 'replace', branchMode: 'auto', branchOrder: orderStr, save: true })
+        body: JSON.stringify({ key: curKey, bvid: curSrc.bvid || '__current__', page: curPage, concatSegment: curSeg, mode: 'replace', branchMode: curBranchMode, branchOrder: orderStr, save: true })
       });
       const j = await r.json();
       if (!j.ok) throw Error(j.error || '重新对齐失败');
       ingestPayload({ ...j, canRefresh: true });
+      clearTimers();
+      clearActiveNodes();
       const curStep = getCurrentActiveStep();
       if (curStep >= 0 && byStep.has(curStep)) scheduleStep(curStep);
       statusMsg = `已按 ${orderStr.replace(/-/g, '→')} 重新对齐（共 ${j.total} 条弹幕）`;
@@ -822,7 +831,7 @@
         const branchCount = getScriptBranchCount();
         const presets = getBranchOrderPresets(branchCount);
         const activeSrc = sources[0] || {};
-        const curOrder = activeSrc.branchOrder || (branchCount === 2 ? '1-2' : '1-2-3');
+        const curOrder = activeSrc.branchOrder || (activeSrc.branchMode && /^branch-\d+$/.test(activeSrc.branchMode) ? '' : (branchCount === 2 ? '1-2' : '1-2-3'));
         const stepBadge = stepOffset === 0 ? '0句' : `${stepOffset > 0 ? '+' : ''}${stepOffset}句`;
         const branchRow = (presets.length && sources.length)
           ? `

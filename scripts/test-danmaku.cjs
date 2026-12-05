@@ -486,6 +486,59 @@ async function main() {
   });
   assert.strictEqual(forced123.sources[0].branchOrder, '2-1-3');
   assert.strictEqual(forced123.sources[0].branchOrderAuto, false);
+
+  // Explicit branchOrder must also work in replay mode and when branchMode='auto' with short duration
+  const replay123 = biliDanmaku.alignDanmakuForStory({
+    key: 'produce_events/100100102.json',
+    script: branchScript,
+    cacheRoots: [cacheDir],
+    dataRoots: [path.join(root, 'data')],
+    bvid: 'BV1xx411c7mD',
+    cid: 1,
+    page: 1,
+    duration: Math.round(tls.replay.totalSec),
+    xml: allXml,
+    branchMode: 'replay',
+    branchOrder: '1-2-3'
+  });
+  const replay213 = biliDanmaku.alignDanmakuForStory({
+    key: 'produce_events/100100102.json',
+    script: branchScript,
+    cacheRoots: [cacheDir],
+    dataRoots: [path.join(root, 'data')],
+    bvid: 'BV1xx411c7mD',
+    cid: 1,
+    page: 1,
+    duration: Math.round(tls.replay.totalSec),
+    xml: allXml,
+    branchMode: 'replay',
+    branchOrder: '2-1-3'
+  });
+  assert.strictEqual(replay213.sources[0].branchMode, 'replay');
+  assert.strictEqual(replay213.sources[0].branchOrder, '2-1-3');
+  assert.strictEqual(replay213.sources[0].branchOrderAuto, false);
+  assert.notStrictEqual(
+    JSON.stringify(replay123.items.map(x => x.step)),
+    JSON.stringify(replay213.items.map(x => x.step)),
+    'Replay mode with 2-1-3 should map danmaku to different steps than 1-2-3'
+  );
+
+  const autoShort213 = biliDanmaku.alignDanmakuForStory({
+    key: 'produce_events/100100102.json',
+    script: branchScript,
+    cacheRoots: [cacheDir],
+    dataRoots: [path.join(root, 'data')],
+    bvid: 'BV1xx411c7mD',
+    cid: 1,
+    page: 1,
+    duration: Math.round(tls.single[0].totalSec),
+    xml: allXml,
+    branchMode: 'auto',
+    branchOrder: '2-1-3'
+  });
+  assert.strictEqual(autoShort213.sources[0].branchMode, 'all');
+  assert.strictEqual(autoShort213.sources[0].branchOrder, '2-1-3');
+  assert.strictEqual(autoShort213.sources[0].branchOrderAuto, false);
   console.log('PASS auto branch-order detection (BV1Ut4y117XJ -> 2-1-3) & explicit branchOrder override:', {
     detectedOrder: ep1Payload.sources[0].branchOrder,
     imitateStep: dmImitate.step,
@@ -528,7 +581,20 @@ async function main() {
     });
     assert.strictEqual(seg2.splitEpisodes, 5);
     assert.strictEqual(seg2.splitIndex, 2);
-    console.log('PASS selectStoryDanmakuSource single-P concat split + sibling save + concatSegment override');
+
+    const refreshed = await biliDanmaku.refreshStoryDanmaku({
+      key: 'produce_events/202000401.json',
+      catalog: catalogArr,
+      cacheRoots: [cacheDir],
+      dataRoots: [path.join(root, 'data')],
+      danmakuRoots: [],
+      sourceMapFiles: [path.join(tmpSplitDir, 'source-map.json')],
+      userDanmakuDir: tmpSplitDir,
+      force: true
+    });
+    assert.strictEqual(refreshed.payload.sources[0].splitEpisodes, 5);
+    assert.strictEqual(refreshed.payload.sources[0].splitIndex, 1);
+    console.log('PASS selectStoryDanmakuSource single-P concat split + sibling save + concatSegment override + refreshStoryDanmaku');
   } finally {
     try { fs.rmSync(tmpSplitDir, { recursive: true, force: true }); } catch {}
   }
