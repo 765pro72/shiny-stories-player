@@ -199,6 +199,15 @@
   let searchQuery = '';
   let isSeeking = false;
   let streamRetryCount = 0;
+  let wantPlayback = false;
+  function isAutoPlayOnLaunchEnabled() {
+    try {
+      const v = localStorage.getItem('shiny.autoPlayMusicCapsule');
+      if (v !== null) return v === '1' || v === 'true';
+      const st = window.desktop?.getState?.();
+      return st?.autoPlayMusicCapsule === true || st?.autoPlayMusicCapsule === '1';
+    } catch { return false; }
+  }
   let baseMusicVolume = (() => {
     try {
       const saved = localStorage.getItem('shiny.musicVolume');
@@ -1026,6 +1035,7 @@
   // Apply Song to UI & Play
   function playSong(song, autoPlay = true) {
     if (!song) return;
+    wantPlayback = !!autoPlay;
     currentSong = song;
     streamRetryCount = 0;
 
@@ -1106,13 +1116,19 @@
       document.documentElement.style.setProperty('--music-theme-glow', song.color + '44');
     }
 
-    // Set Audio URL (only reload if URL changed)
+    // Set Audio URL (only load stream when playback is actually requested so silent boot prewarm never triggers stream errors)
     const targetUrl = resolveAudioUrl(song, currentQuality);
-    if (audio.src !== targetUrl && !audio.src.endsWith(targetUrl)) {
-      audio.src = targetUrl;
+    if (autoPlay) {
+      if (audio.src !== targetUrl && !audio.src.endsWith(targetUrl)) {
+        audio.src = targetUrl;
+        audio.load();
+      }
+      probeActualStreamQuality(targetUrl, currentQuality, song.id, false);
+    } else if (audio.getAttribute('src')) {
+      audio.pause();
+      audio.removeAttribute('src');
       audio.load();
     }
-    probeActualStreamQuality(targetUrl, currentQuality, song.id, false);
 
     // Mark active item in list
     // Highlight ONLY the single row that actually matches `song` (never a stale numeric index from another franchise!)
@@ -1334,11 +1350,11 @@
   };
 
   // Switch Franchise (5 Master Franchises)
-  function switchFranchise(franchiseKey, autoPlay = true) {
+  function switchFranchise(franchiseKey, autoPlay = true, silentToast = false) {
     if (!franchiseCatalogs || !franchiseCatalogs[franchiseKey]) {
       fetch('franchise-catalogs.json').then(r => r.json()).then(data => {
         franchiseCatalogs = data;
-        switchFranchise(franchiseKey, autoPlay);
+        switchFranchise(franchiseKey, autoPlay, silentToast);
       }).catch(err => console.warn('Fetch franchise error:', err));
       return;
     }
@@ -1424,7 +1440,7 @@
       currentIndex = safeIdx;
       playSong(currentPlaylist[safeIdx], autoPlay);
     }
-    if (autoPlay) {
+    if (autoPlay && !silentToast) {
       showToast(`✨ 已进入「${meta.name}」专属音乐馆！共收录 ${frData.songs.length} 首曲目`);
     }
   }
@@ -2120,6 +2136,7 @@
     });
 
     audio.addEventListener('error', (e) => {
+      if (!wantPlayback) return;
       if (document.documentElement.dataset.webPlayer === '1') {
         audio.pause();
         setPlayState(false);
@@ -3368,13 +3385,15 @@
     async function togglePlayPause() {
       if (isPlayPromisePending) return;
       if (!audio.src || audio.src === 'about:blank' || (!currentSong && currentPlaylist.length)) {
-        if (currentPlaylist.length) {
-          playSong(currentPlaylist[0], true);
+        const target = currentSong || currentPlaylist[0];
+        if (target) {
+          playSong(target, true);
         }
         return;
       }
       if (audio.paused) {
         try {
+          wantPlayback = true;
           isPlayPromisePending = true;
           await audio.play();
           setPlayState(true);
@@ -3392,6 +3411,7 @@
           isPlayPromisePending = false;
         }
       } else {
+        wantPlayback = false;
         audio.pause();
         setPlayState(false);
       }
@@ -3848,12 +3868,13 @@
       scDefaultIdols = Array.isArray(catalogData.idols) ? catalogData.idols.slice() : [];
 
       // Check active franchise & set brand UI
+      const shouldAutoPlay = isAutoPlayOnLaunchEnabled();
       if (franchiseCatalogs && franchiseCatalogs[activeFranchise]) {
         const fr = franchiseCatalogs[activeFranchise];
         catalogData.songs = fr.songs;
         catalogData.playlistTitle = fr.name;
         catalogData.author = fr.creator || '宫水三也';
-        switchFranchise(activeFranchise, false);
+        switchFranchise(activeFranchise, shouldAutoPlay, true);
       } else {
         elCountSongs.textContent = catalogData.songs.length;
         elCountIdols.textContent = catalogData.idols?.length || 28;
@@ -3864,7 +3885,7 @@
         if (currentPlaylist.length) {
           const safeIdx = Math.max(0, findRememberedFranchiseSongIndex(activeFranchise, currentPlaylist));
           currentIndex = safeIdx;
-          playSong(currentPlaylist[safeIdx], false);
+          playSong(currentPlaylist[safeIdx], shouldAutoPlay);
         }
       }
 

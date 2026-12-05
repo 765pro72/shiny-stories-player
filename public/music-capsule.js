@@ -125,7 +125,7 @@
     const savedTime = parseFloat(localStorage.getItem('shiny.bgMusicCurrentTime') || '0');
     let wasPlaying = localStorage.getItem('shiny.bgMusicPlaying') === 'true';
 
-    // Fresh app launch should stay silent by default; only resume within an active session
+    // Fresh app launch stays silent by default unless user enabled autoPlayMusicCapsule
     let isFreshLaunch = false;
     try {
       if (!sessionStorage.getItem('shiny.bgMusicSessionStarted')) {
@@ -133,9 +133,15 @@
         isFreshLaunch = true;
       }
     } catch {}
-    if (isFreshLaunch || isPlayerPage) {
+    const autoPlayPref = (() => {
+      try { return localStorage.getItem('shiny.autoPlayMusicCapsule') === '1'; } catch { return false; }
+    })();
+    if (isPlayerPage) {
       wasPlaying = false;
       localStorage.setItem('shiny.bgMusicPlaying', 'false');
+    } else if (isFreshLaunch) {
+      wasPlaying = autoPlayPref;
+      localStorage.setItem('shiny.bgMusicPlaying', String(autoPlayPref));
     }
 
     loadSong(currentSong, wasPlaying, savedTime);
@@ -371,20 +377,22 @@
     if (elThumb) elThumb.src = song.cover || '/app-icon.png';
     if (elLrcTitle) elLrcTitle.textContent = `${song.title} - ${song.vocalists || song.unitName || ''}`;
 
-    // Resolve audio stream (全网全音源支持与自动兜底)
-    if (song.audioUrl && !song.audioUrl.includes('preview')) {
-      audio.src = song.audioUrl;
-    } else if (song.neteaseId && location.protocol.startsWith('http')) {
-      audio.src = `/api/music-stream?id=${song.neteaseId}&title=${encodeURIComponent(song.title || '')}&artist=${encodeURIComponent(song.vocalists || song.unitName || '')}`;
-    } else if (song.neteaseId) {
-      audio.src = `https://music.163.com/song/media/outer/url?id=${song.neteaseId}.mp3`;
-    } else {
-      audio.src = song.audioUrl || '';
-    }
-    audio.load();
+    // Resolve audio stream only when autoPlay is requested (avoid silent boot stream errors)
+    if (autoPlay) {
+      if (song.audioUrl && !song.audioUrl.includes('preview')) {
+        audio.src = song.audioUrl;
+      } else if (song.neteaseId && location.protocol.startsWith('http')) {
+        audio.src = `/api/music-stream?id=${song.neteaseId}&title=${encodeURIComponent(song.title || '')}&artist=${encodeURIComponent(song.vocalists || song.unitName || '')}`;
+      } else if (song.neteaseId) {
+        audio.src = `https://music.163.com/song/media/outer/url?id=${song.neteaseId}.mp3`;
+      } else {
+        audio.src = song.audioUrl || '';
+      }
+      audio.load();
 
-    if (seekTime > 0) {
-      audio.currentTime = seekTime;
+      if (seekTime > 0) {
+        audio.currentTime = seekTime;
+      }
     }
 
     // Load song lyrics
@@ -417,6 +425,10 @@
 
   function togglePlayPause() {
     if (!audio) return;
+    if (!audio.getAttribute('src') && currentSong) {
+      loadSong(currentSong, true, 0);
+      return;
+    }
     if (audio.paused) {
       audio.play().then(() => setPlayingUI(true)).catch(() => {});
     } else {

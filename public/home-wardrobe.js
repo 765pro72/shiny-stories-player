@@ -45,6 +45,29 @@
   $('#wardrobe')?.addEventListener('click', () => queueMicrotask(syncAutoSunUI));
   syncAutoSunUI();
 
+  // Music Capsule auto-play on app launch (default OFF)
+  const autoCapsuleInput = $('#autoPlayMusicCapsule');
+  function syncAutoCapsuleUI() {
+    if (!autoCapsuleInput) return;
+    let on = false;
+    try {
+      const v = localStorage.getItem('shiny.autoPlayMusicCapsule');
+      if (v !== null) on = v === '1' || v === 'true';
+      else {
+        const st = window.desktop?.getState?.();
+        on = st?.autoPlayMusicCapsule === true || st?.autoPlayMusicCapsule === '1';
+      }
+    } catch {}
+    autoCapsuleInput.checked = on;
+  }
+  autoCapsuleInput?.addEventListener('change', () => {
+    const enabled = !!autoCapsuleInput.checked;
+    try { localStorage.setItem('shiny.autoPlayMusicCapsule', enabled ? '1' : '0'); } catch {}
+    try { window.desktop?.saveState?.({ autoPlayMusicCapsule: enabled }); } catch {}
+  });
+  $('#wardrobe')?.addEventListener('click', () => queueMicrotask(syncAutoCapsuleUI));
+  syncAutoCapsuleUI();
+
   // Office background <-> Light/Dark theme binding toggle (default ON)
   const bindOfficeInput = $('#bindOfficeTheme');
   function syncBindOfficeUI() {
