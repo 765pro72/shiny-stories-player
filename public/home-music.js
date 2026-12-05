@@ -3,7 +3,7 @@
   const volume = document.querySelector('#musicVolume');
   const status = document.querySelector('#musicStatus');
   const duckToggle = document.querySelector('#duckMusicOnVoice');
-  const prefs = { enabled: true, volume: 25, duckOnVoice: true };
+  const prefs = { enabled: false, volume: 25, duckOnVoice: true };
   try { Object.assign(prefs, JSON.parse(localStorage.getItem('homeMusic') || window.desktop?.getState?.()?.homeMusic || '{}')); } catch {}
   prefs.volume = Number.isFinite(Number(prefs.volume)) ? Math.max(0, Math.min(100, Number(prefs.volume))) : 25;
   prefs.duckOnVoice = prefs.duckOnVoice !== false;
@@ -119,7 +119,7 @@
     } finally { starting = false; }
   }
   const autoBox = document.querySelector('#autoPlayHomeMusic');
-  const syncAutoBox = () => { if (autoBox) autoBox.checked = prefs.enabled !== false; };
+  const syncAutoBox = () => { if (autoBox) autoBox.checked = prefs.enabled === true; };
   toggle.onclick = () => {
     if (!music.paused) { prefs.enabled = false; music.pause(); show('背景音乐已关闭'); }
     else if (prefs.enabled && document.hidden) { prefs.enabled = false; show('背景音乐已关闭'); }
