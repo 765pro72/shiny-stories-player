@@ -31,9 +31,10 @@
   background: rgba(255, 255, 255, 0.65);
 }
 
-.guide-view-tab.active {
-  background: #ffffff;
-  color: #1f3b52;
+body.guide-unified button.guide-view-tab.active {
+  background: #ffffff !important;
+  background-image: none !important;
+  color: #1f3b52 !important;
   box-shadow: 0 3px 10px rgba(31, 59, 82, 0.12);
 }
 
@@ -263,38 +264,41 @@ body.guide-unified .event-toolbar .event-style-toggle:hover {
   }
 }
 
-.event-unit-pill {
+body.guide-unified button.event-unit-pill {
   appearance: none;
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  border: 1.5px solid color-mix(in srgb, var(--pill-color, #2b6e99) 28%, #dce5ec);
-  background: #ffffff;
-  color: #1e293b;
+  border: 1.5px solid color-mix(in srgb, var(--pill-color, #2b6e99) 28%, #dce5ec) !important;
+  background: #ffffff !important;
+  background-image: none !important;
+  color: #1e293b !important;
   font-size: 12.5px;
-  font-weight: 800;
+  font-weight: 800 !important;
   padding: 6px 14px;
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.03);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.03) !important;
   transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 180ms ease, color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
 }
 
-.event-unit-pill:hover {
+body.guide-unified button.event-unit-pill:hover {
   transform: translateY(-2px);
-  background: #f8fafc;
-  color: #0f172a;
-  border-color: var(--pill-color, #2b6e99);
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+  background: #f8fafc !important;
+  background-image: none !important;
+  color: #0f172a !important;
+  border-color: var(--pill-color, #2b6e99) !important;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08) !important;
 }
 
-.event-unit-pill.active {
-  background: linear-gradient(135deg, var(--pill-color, #2b6e99), var(--pill-glow, #60a5fa));
-  border-color: rgba(255, 255, 255, 0.92);
-  color: #ffffff;
-  box-shadow: 0 6px 18px var(--pill-shadow, rgba(43, 110, 153, 0.38));
+body.guide-unified button.event-unit-pill.active {
+  background: linear-gradient(135deg, var(--pill-color, #2b6e99), var(--pill-glow, #60a5fa)) !important;
+  background-image: linear-gradient(135deg, var(--pill-color, #2b6e99), var(--pill-glow, #60a5fa)) !important;
+  border-color: rgba(255, 255, 255, 0.92) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 18px var(--pill-shadow, rgba(43, 110, 153, 0.38)) !important;
   transform: translateY(-2px) scale(1.03);
 }
 
@@ -312,15 +316,22 @@ body.guide-unified .event-toolbar .event-style-toggle:hover {
   box-shadow: 0 0 8px #ffffff;
 }
 
-html[data-theme="dark"] .event-unit-pill {
-  background: #1a2431;
-  border-color: color-mix(in srgb, var(--pill-color, #38bdf8) 38%, #2c3a4b);
-  color: #e2ecf5;
+html[data-theme="dark"] body.guide-unified button.event-unit-pill {
+  background: #1a2431 !important;
+  background-image: none !important;
+  border-color: color-mix(in srgb, var(--pill-color, #38bdf8) 38%, #2c3a4b) !important;
+  color: #e2ecf5 !important;
 }
 
-html[data-theme="dark"] .event-unit-pill:hover {
-  background: #213042;
-  color: #ffffff;
+html[data-theme="dark"] body.guide-unified button.event-unit-pill:hover {
+  background: #213042 !important;
+  color: #ffffff !important;
+}
+
+html[data-theme="dark"] body.guide-unified button.event-unit-pill.active {
+  background: linear-gradient(135deg, var(--pill-color, #2b6e99), var(--pill-glow, #60a5fa)) !important;
+  background-image: linear-gradient(135deg, var(--pill-color, #2b6e99), var(--pill-glow, #60a5fa)) !important;
+  color: #ffffff !important;
 }
 
 .event-grid {
@@ -687,10 +698,11 @@ html[data-theme="dark"] .event-unit-pill:hover {
   cursor: pointer;
 }
 
-.event-detail-actions button.primary {
-  background: #2b6e99;
-  border-color: #2b6e99;
-  color: #ffffff;
+body.guide-unified .event-detail-actions button.primary {
+  background: #2b6e99 !important;
+  background-image: none !important;
+  border-color: #2b6e99 !important;
+  color: #ffffff !important;
 }
 
 .event-ep-list {
