@@ -532,7 +532,7 @@ function createPackTtsService({ base, userDir, fetch: customFetch, onChange = ()
     return next;
   }
 
-  async function synthesize({ voiceId, text, textLang = 'auto', speed = 1, refIndex = 0, apiUrl, signal }) {
+  async function synthesize({ voiceId, text, textLang = 'auto', speed = 1, refIndex = 0, prompt = '', apiUrl, signal }) {
     const cleanText = String(text || '').trim();
     if (!cleanText) throw new Error('合成台词不能为空');
     const pack = findActivePack();
@@ -578,7 +578,23 @@ function createPackTtsService({ base, userDir, fetch: customFetch, onChange = ()
       }
 
       const refList = voice.refsAbs?.length ? voice.refsAbs : [{ absPath: voice.refAudioPath, text_jp: voice.refText }];
-      const pickedRef = refList[Math.max(0, Math.min(refList.length - 1, Number(refIndex) || 0))] || refList[0];
+      let pickedRef = refList[Math.max(0, Math.min(refList.length - 1, Number(refIndex) || 0))] || refList[0];
+      const cleanPrompt = String(prompt || '').trim().toLowerCase();
+      if (cleanPrompt && refList.length > 1 && !Number(refIndex)) {
+        const tokens = cleanPrompt.split(/[\s,，、;；]+/).filter(Boolean);
+        let bestRef = null;
+        let bestHits = 0;
+        for (const r of refList) {
+          const hay = [r.emotion, r.style, r.tag, r.label, r.file, r.text_jp].filter(Boolean).join(' ').toLowerCase();
+          if (!hay) continue;
+          const hits = tokens.reduce((acc, tok) => acc + (hay.includes(tok) ? 1 : 0), 0);
+          if (hits > bestHits) {
+            bestHits = hits;
+            bestRef = r;
+          }
+        }
+        if (bestRef) pickedRef = bestRef;
+      }
       let lang = String(textLang || 'auto').toLowerCase();
       if (!['ja', 'zh', 'en', 'yue', 'ko', 'all_ja', 'all_zh', 'all_yue', 'all_ko', 'auto_yue'].includes(lang)) {
         lang = detectTextLang(cleanText);

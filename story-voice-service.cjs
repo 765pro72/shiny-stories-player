@@ -4,6 +4,14 @@ const catalogURL='https://raw.githubusercontent.com/Sallyn0225/eidolon-sc/main/c
 const sourceURL='https://github.com/Sallyn0225/eidolon-sc';
 const fishModels=['s2.1-pro-free','s2.1-pro','drama-3','s2-pro','s1'];
 const speech=require('./public/story-speech.js');
+const FISH_TONE_MAP={'温柔轻声':'gentle, soft tone','元气开心':'happy, cheerful','害羞犹豫':'shy, nervous','低声耳语':'whispering','委屈难过':'sad, soft tone','生气认真':'angry, serious','轻笑':'chuckle','叹气':'sigh'};
+function formatFishPrompt(raw){
+ const clean=String(raw||'').replace(/[\r\n]+/g,' ').trim().slice(0,300);
+ if(!clean)return'';
+ if(/^[(\[]/.test(clean))return clean;
+ const parts=clean.split(/[,，、;；]+/).map(s=>s.trim()).filter(Boolean).map(s=>FISH_TONE_MAP[s]||s);
+ return'('+parts.join(', ')+')';
+}
 function profiles(text){
  const rows=[];
  for(const block of text.split(/^\s*\[\[characters\]\]\s*$/m).slice(1)){
@@ -18,7 +26,7 @@ function request(input){
  const u=new URL(c.baseURL||'https://api.fish.audio/v1');
  if(u.username||u.password||u.search||u.hash||u.protocol!=='https:'&&!(u.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(u.hostname)))throw Error('服务地址需使用 HTTPS；本机服务可以使用 HTTP');
  speech.validate(input.speech);
- const text=input.speech?.language==='segments'?speech.compile(input.speech,provider):String(input.text||'').trim(),voice=String(input.voice||'').trim(),model=String(c.model||'').trim(),key=String(c.apiKey||'');
+ const text=input.speech?.language==='segments'?speech.compile(input.speech,provider):String(input.text||'').trim(),voice=String(input.voice||'').trim(),model=String(c.model||'').trim(),key=String(c.apiKey||''),prompt=String(input.prompt||'').replace(/[\r\n]+/g,' ').trim().slice(0,300);
  if(!text||text.length>10000)throw Error('每次配音请输入 1–10000 字');
  if(!voice||voice.length>200||/[\r\n]/.test(voice))throw Error('请选择音色或填写音色 ID');
  if(!model||model.length>100||/[\r\n]/.test(model))throw Error('请输入语音合成模型');
@@ -27,8 +35,8 @@ function request(input){
  const headers={'Content-Type':'application/json','Accept':'audio/mpeg'};if(key)headers.Authorization='Bearer '+key;
  const speed=Math.max(.5,Math.min(2,Number(input.speed)||1));
  let endpoint=u.href.replace(/\/$/,'').replace(/\/(tts|audio\/speech)$/,'');
- let body;if(provider==='fish'){endpoint+='/tts';headers.model=model;body={text,reference_id:voice,format:'mp3',prosody:{speed,volume:0},latency:'normal',normalize:true};}
- else{endpoint+='/audio/speech';body={model,input:text,voice,response_format:'mp3',speed}}
+ let body;if(provider==='fish'){endpoint+='/tts';headers.model=model;const fishTag=formatFishPrompt(prompt);const finalText=fishTag?fishTag+' '+text:text;body={text:finalText,reference_id:voice,format:'mp3',prosody:{speed,volume:0},latency:'normal',normalize:true};}
+ else{endpoint+='/audio/speech';body={model,input:text,voice,response_format:'mp3',speed,...(prompt?{instructions:prompt}:{})}}
  return{url:endpoint,options:{method:'POST',headers,body:JSON.stringify(body),redirect:'error'}};
 }
 async function readJSON(req){let size=0;const parts=[];for await(const p of req){if((size+=p.length)>128*1024)throw Error('配音请求过大');parts.push(p)}return JSON.parse(Buffer.concat(parts).toString('utf8'))}
@@ -58,7 +66,7 @@ function createStoryVoiceService(options={}){
     if(!text||text.length>10000)throw Error('每次配音请输入 1–10000 字');
     if(!voice||voice.length>200||/[\r\n]/.test(voice))throw Error('请选择偶像声线或填写声线 ID');
     controller=new AbortController();timer=setTimeout(()=>controller.abort(Error('配音服务超时，可重试；原有配音保留')),180000);res.on('close',()=>controller.abort());running++;counted=true;
-    const out=await packTts.synthesize({voiceId:voice,text,textLang:input.textLang||'auto',speed:input.speed,apiUrl:input.connection?.baseURL,signal:controller.signal});
+    const out=await packTts.synthesize({voiceId:voice,text,textLang:input.textLang||'auto',speed:input.speed,prompt:String(input.prompt||'').replace(/[\r\n]+/g,' ').trim().slice(0,300),apiUrl:input.connection?.baseURL,signal:controller.signal});
     res.writeHead(200,{'Content-Type':out.contentType||'audio/wav','Content-Length':out.buffer.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(out.buffer);return true;
    }
    const q=request(input);controller=new AbortController();timer=setTimeout(()=>controller.abort(Error('配音服务超时，可重试；原有配音保留')),180000);res.on('close',()=>controller.abort());running++;counted=true;
