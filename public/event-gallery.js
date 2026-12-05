@@ -1,15 +1,15 @@
 (() => {
   const UNIT_META = [
-    { key: 'all', label: '全部活动', color: '#2b6e99' },
-    { key: 'illumination STARS', label: 'illumination STARS', color: '#6ba4d0' },
-    { key: 'L’Antica', label: 'L’Antica', color: '#8f79b8' },
-    { key: '放课后 CLIMAX GIRLS', label: '放课后 CLIMAX GIRLS', color: '#d87a96' },
-    { key: 'ALSTROEMERIA', label: 'ALSTROEMERIA', color: '#d486a8' },
-    { key: 'Straylight', label: 'Straylight', color: '#e05368' },
-    { key: 'noctchill', label: 'noctchill', color: '#3b9ec4' },
-    { key: 'SHHis', label: 'SHHis', color: '#2ea07b' },
-    { key: 'CoMETIK', label: 'CoMETIK', color: '#5c66d4' },
-    { key: '越境 / 283全员', label: '越境 / 283全员', color: '#d4904c' }
+    { key: 'all', label: '全部活动', color: '#2b6e99', glow: '#38bdf8', shadow: 'rgba(56,189,248,0.4)' },
+    { key: 'illumination STARS', label: 'illumination STARS', color: '#f5b800', glow: '#fde047', shadow: 'rgba(245,184,0,0.42)' },
+    { key: 'L’Antica', label: 'L’Antica', color: '#8b5cf6', glow: '#c4b5fd', shadow: 'rgba(139,92,246,0.42)' },
+    { key: '放课后 CLIMAX GIRLS', label: '放课后 CLIMAX GIRLS', color: '#f97316', glow: '#fdba74', shadow: 'rgba(249,115,22,0.42)' },
+    { key: 'ALSTROEMERIA', label: 'ALSTROEMERIA', color: '#ec4899', glow: '#f9a8d4', shadow: 'rgba(236,72,153,0.42)' },
+    { key: 'Straylight', label: 'Straylight', color: '#ef4444', glow: '#fca5a5', shadow: 'rgba(239,68,68,0.42)' },
+    { key: 'noctchill', label: 'noctchill', color: '#06b6d4', glow: '#67e8f9', shadow: 'rgba(6,182,212,0.42)' },
+    { key: 'SHHis', label: 'SHHis', color: '#10b981', glow: '#6ee7b7', shadow: 'rgba(16,185,129,0.42)' },
+    { key: 'CoMETIK', label: 'CoMETIK', color: '#475569', glow: '#94a3b8', shadow: 'rgba(71,85,105,0.42)' },
+    { key: '越境 / 283全员', label: '越境 / 283全员', color: '#6366f1', glow: '#a5b4fc', shadow: 'rgba(99,102,241,0.42)' }
   ];
 
   const UNIT_COLOR_MAP = new Map(UNIT_META.map(u => [u.key, u.color]));
@@ -436,11 +436,14 @@
       for (const u of UNIT_META) {
         const count = u.key === 'all' ? allEvents.length : allEvents.filter(e => e.unit === u.key).length;
         if (u.key !== 'all' && count === 0) continue;
-        const pill = el('button', `${u.label} (${count})`, 'event-unit-pill' + (state.unit === u.key ? ' active' : ''));
+        const pill = el('button', '', 'event-unit-pill' + (state.unit === u.key ? ' active' : ''));
         pill.type = 'button';
         pill.dataset.unit = u.key;
         if (isClone) pill.tabIndex = -1;
         pill.style.setProperty('--pill-color', u.color);
+        pill.style.setProperty('--pill-glow', u.glow || u.color);
+        pill.style.setProperty('--pill-shadow', u.shadow || 'rgba(43,110,153,0.38)');
+        pill.append(el('span', '', 'event-unit-dot'), el('span', `${u.label} (${count})`));
         grp.append(pill);
       }
       return grp;
@@ -618,10 +621,11 @@
   async function init() {
     await (window.storyNavigationReady || Promise.resolve());
 
-    const [catalog, ref, order] = await Promise.all([
+    const [catalog, ref, order, coverMap] = await Promise.all([
       window.navigationCatalog ? Promise.resolve(window.navigationCatalog) : fetch('/data/catalog.json').then(r => r.json()),
       fetch('/guide-reference.json').then(r => r.json()).catch(() => ({})),
-      fetch('/navigation-order.json').then(r => r.json()).catch(() => ({}))
+      fetch('/navigation-order.json').then(r => r.json()).catch(() => ({})),
+      fetch('/data/event-cover-map.json').then(r => r.json()).catch(() => ({}))
     ]);
 
     const groupToUnit = new Map();
@@ -662,37 +666,61 @@
       evMap.get(num).episodes.push(row);
     }
 
+    const gameEventIds = coverMap?.gameEventIds || {};
+    const rewardCardArt = coverMap?.rewardCardArt || {};
+    const specialListIds = coverMap?.specialListIds || {};
+
     allEvents = [...evMap.values()].map(ev => {
       const keys = [ev.title, ev.wikiGroup, ev.originalGroup].filter(Boolean).map(norm);
       const unit = keys.map(k => groupToUnit.get(k)).find(Boolean) || '越境 / 283全员';
       const date = keys.map(k => groupToDate.get(k)).find(Boolean) || order?.dates?.[ev.title] || '';
       const episodes = sortEpisodes(ev.episodes);
+      const marathonId = gameEventIds[String(ev.num)];
+      const reward = rewardCardArt[String(ev.num)];
+      let bgUrl = '', logoUrl = '', bUrl = '', fbUrl = '';
+      if (marathonId) {
+        const mCode = String(marathonId).padStart(5, '0');
+        bgUrl = '/asset-original/images/content/produce_marathons/bg/' + mCode + '.jpg';
+        logoUrl = '/asset-original/images/content/produce_marathons/logo/' + mCode + '.png';
+        bUrl = bannerUrlFor(mCode);
+        fbUrl = '/asset-original/images/content/game_event/banner/' + mCode + '.png';
+      } else if (reward?.imagePath) {
+        bgUrl = '/asset-original/' + reward.imagePath;
+        logoUrl = '';
+        bUrl = bgUrl;
+        fbUrl = bgUrl;
+      } else {
+        bgUrl = '/asset-original/images/content/produce_marathons/bg/' + ev.code + '.jpg';
+        logoUrl = '/asset-original/images/content/produce_marathons/logo/' + ev.code + '.png';
+        bUrl = bannerUrlFor(ev.code);
+        fbUrl = '/asset-original/images/content/game_event/banner/' + ev.code + '.png';
+      }
       return {
         ...ev,
         unit,
         color: UNIT_COLOR_MAP.get(unit) || '#2b6e99',
         date,
         year: /^\d{4}/.test(date) ? date.slice(0, 4) : '',
-        bgUrl: '/asset-original/images/content/produce_marathons/bg/' + ev.code + '.jpg',
-        logoUrl: '/asset-original/images/content/produce_marathons/logo/' + ev.code + '.png',
-        bannerUrl: bannerUrlFor(ev.code),
-        fallbackBannerUrl: '/asset-original/images/content/game_event/banner/' + ev.code + '.png',
+        bgUrl,
+        logoUrl,
+        bannerUrl: bUrl,
+        fallbackBannerUrl: fbUrl,
         episodes,
         translatedCount: episodes.filter(ep => ep.translated).length
       };
     }).sort((a, b) => b.num - a.num);
 
     const SPECIAL_CATS = [
-      { key: 'all', label: '全部特殊剧情', color: '#2b6e99' },
-      { key: '生日特别剧情', label: '生日特别剧情', color: '#ec4899' },
-      { key: '周年与纪念日', label: '周年与纪念日', color: '#8b5cf6' },
-      { key: '愚人节与特别企划', label: '愚人节与特别企划', color: '#0ea5e9' },
-      { key: '情人节 / 白情', label: '情人节 / 白情', color: '#f43f5e' },
-      { key: '圣诞 / 七夕 / 万圣', label: '圣诞 / 七夕 / 万圣', color: '#f59e0b' },
-      { key: '特别短剧', label: '特别短剧', color: '#10b981' }
+      { key: 'all', label: '全部特殊剧情', color: '#2b6e99', glow: '#38bdf8', shadow: 'rgba(56,189,248,0.4)' },
+      { key: '生日特别剧情', label: '生日特别剧情', color: '#ec4899', glow: '#f9a8d4', shadow: 'rgba(236,72,153,0.4)' },
+      { key: '周年与纪念日', label: '周年与纪念日', color: '#8b5cf6', glow: '#c4b5fd', shadow: 'rgba(139,92,246,0.4)' },
+      { key: '愚人节与特别企划', label: '愚人节与特别企划', color: '#0ea5e9', glow: '#7dd3fc', shadow: 'rgba(14,165,233,0.4)' },
+      { key: '情人节 / 白情', label: '情人节 / 白情', color: '#f43f5e', glow: '#fda4af', shadow: 'rgba(244,63,94,0.4)' },
+      { key: '圣诞 / 七夕 / 万圣', label: '圣诞 / 七夕 / 万圣', color: '#f59e0b', glow: '#fcd34d', shadow: 'rgba(245,158,11,0.4)' },
+      { key: '特别短剧', label: '特别短剧', color: '#10b981', glow: '#6ee7b7', shadow: 'rgba(16,185,129,0.4)' }
     ];
     const SPECIAL_COLOR_MAP = new Map(SPECIAL_CATS.map(c => [c.key, c.color]));
-    const SPECIAL_BANNER_MISSING = new Set([11, 14, 16, 25, 34]);
+    const SPECIAL_BG_POOL = ['5000101','5000102','5000103','5000104','5000201','5000401','5000601','5001201','5001601','5002201','5002401','5002601','5003201','5003701'];
 
     const classifySpecial = (code, title) => {
       if (/^490200[1-8]$|^4902101$/.test(code) || /生日/.test(title)) return '生日特别剧情';
@@ -703,11 +731,44 @@
       return '特别短剧';
     };
 
-    const specialBannerUrl = (code) => {
-      if (!/^49010\d{2}$/.test(code)) return '';
-      const n = Number(code.slice(4));
-      if (n < 1 || n > 35 || SPECIAL_BANNER_MISSING.has(n)) return '';
-      return '/asset-original/images/content/special_communication_lists/album_banner/' + String(n).padStart(5, '0') + '.png';
+    const specialCoverFor = (code, albumGroups) => {
+      const agList = [...albumGroups];
+      const pres = agList.map(g => g.match(/^present_event_(\d+)$/)?.[1]).find(Boolean);
+      if (pres) {
+        return {
+          cardUrl: '/asset-original/images/content/present_events/album_banner/' + pres + '.png',
+          heroUrl: '/asset-original/images/content/present_events/bg/' + pres + '.jpg',
+          isBanner: true
+        };
+      }
+      const me1 = agList.map(g => g.match(/^(?:seasonal_event_|seasonal_present_event_)(1000[12])$/)?.[1]).find(Boolean);
+      if (me1) {
+        const u = '/asset-original/images/content/mission_events/album_banner/' + me1 + '.png';
+        return { cardUrl: u, heroUrl: u, isBanner: true };
+      }
+      const me2p = agList.map(g => g.match(/^seasonal_present_event_(1000\d)$/)?.[1]).find(Boolean);
+      if (me2p) {
+        const u = '/asset-original/images/content/mission_events_2/album_banner/' + me2p + '.png';
+        return { cardUrl: u, heroUrl: u, isBanner: true };
+      }
+      const me2s = agList.map(g => g.match(/^seasonal_event_(14|19|24|29)$/)?.[1]).find(Boolean);
+      if (me2s) {
+        const u = '/asset-original/images/content/mission_events_2/album_banner/1000' + me2s + '.png';
+        return { cardUrl: u, heroUrl: u, isBanner: true };
+      }
+      const listId = specialListIds[code];
+      if (listId) {
+        const u = '/asset-original/images/content/special_communication_lists/album_banner/' + String(listId).padStart(5, '0') + '.png';
+        return { cardUrl: u, heroUrl: u, isBanner: true };
+      }
+      if (albumGroups.has('birthday_event') || /^490200[1-8]$|^4902101$/.test(code)) {
+        const idx = ((Number(code) % 28) + 1);
+        const u = '/asset-original/images/content/characters/birthday_banner/' + String(idx).padStart(3, '0') + '.png';
+        return { cardUrl: u, heroUrl: u, isBanner: true };
+      }
+      const bgId = SPECIAL_BG_POOL[Number(code) % SPECIAL_BG_POOL.length];
+      const u = '/asset-original/images/content/special_communications/bg/' + bgId + '.jpg';
+      return { cardUrl: u, heroUrl: u, isBanner: false };
     };
 
     const spMap = new Map();
@@ -716,10 +777,11 @@
       if (!m) continue;
       const code = m[1];
       if (!spMap.has(code)) {
-        spMap.set(code, { code, groupCounts: new Map(), episodes: [] });
+        spMap.set(code, { code, groupCounts: new Map(), albumGroups: new Set(), episodes: [] });
       }
       const entry = spMap.get(code);
       entry.episodes.push(row);
+      if (row.albumGroup) entry.albumGroups.add(row.albumGroup);
       const g = row.group || '特别短剧';
       entry.groupCounts.set(g, (entry.groupCounts.get(g) || 0) + 1);
     }
@@ -728,7 +790,7 @@
       const bestGroup = [...sp.groupCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || sp.code;
       const unit = classifySpecial(sp.code, bestGroup);
       const episodes = sortEpisodes(sp.episodes);
-      const bUrl = specialBannerUrl(sp.code);
+      const cov = specialCoverFor(sp.code, sp.albumGroups);
       return {
         num: Number(sp.code),
         code: sp.code,
@@ -736,7 +798,9 @@
         unit,
         color: SPECIAL_COLOR_MAP.get(unit) || '#2b6e99',
         date: '',
-        bgUrl: bUrl,
+        bgUrl: cov.heroUrl,
+        cardUrl: cov.cardUrl,
+        isBanner: cov.isBanner,
         logoUrl: '',
         isSpecial: true,
         episodes,
@@ -753,20 +817,20 @@
       card.setAttribute('role', 'button');
       card.setAttribute('aria-label', `${sp.title}（${sp.unit}）`);
 
-      const wrap = el('div', '', 'event-cover-wrap is-special-banner');
+      const wrap = el('div', '', 'event-cover-wrap ' + (sp.isBanner ? 'is-special-banner' : 'is-special-bg'));
       const mountTypo = () => {
         const typo = el('div', '', 'special-typographic-cover');
         typo.dataset.code = sp.code.slice(-3);
         typo.append(el('span', sp.unit, 'special-typo-cat'), el('span', sp.title, 'special-typo-title'));
         wrap.prepend(typo);
       };
-      if (sp.bgUrl) {
+      if (sp.cardUrl) {
         const bg = document.createElement('img');
         bg.className = 'event-bg';
         bg.loading = 'lazy';
         bg.decoding = 'async';
         bg.alt = sp.title;
-        bg.src = sp.bgUrl;
+        bg.src = sp.cardUrl;
         bg.onerror = () => { bg.remove(); mountTypo(); };
         wrap.append(bg, el('div', '', 'event-scrim'));
       } else {
@@ -881,11 +945,14 @@
         for (const c of SPECIAL_CATS) {
           const count = c.key === 'all' ? allSpecials.length : allSpecials.filter(s => s.unit === c.key).length;
           if (c.key !== 'all' && count === 0) continue;
-          const pill = el('button', `${c.label} (${count})`, 'event-unit-pill' + (spState.cat === c.key ? ' active' : ''));
+          const pill = el('button', '', 'event-unit-pill' + (spState.cat === c.key ? ' active' : ''));
           pill.type = 'button';
           pill.dataset.unit = c.key;
           if (isClone) pill.tabIndex = -1;
           pill.style.setProperty('--pill-color', c.color);
+          pill.style.setProperty('--pill-glow', c.glow || c.color);
+          pill.style.setProperty('--pill-shadow', c.shadow || 'rgba(43,110,153,0.38)');
+          pill.append(el('span', '', 'event-unit-dot'), el('span', `${c.label} (${count})`));
           grp.append(pill);
         }
         return grp;
