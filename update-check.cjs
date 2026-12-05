@@ -5,8 +5,19 @@ const fingerprint=value=>crypto.createHash('sha256').update(JSON.stringify(value
 async function officialJSON(key,manifest=false,progress=()=>{}){const {codec}=await loadCodec();const url='https://shinycolors.enza.fun/assets/'+(manifest?'asset-map-':'')+codec.encryptPath('/assets/'+key,key.replace(/\.json$/,''));const b=await requestBytes(url,{label:manifest?'官方资源总索引':'官方索引 '+key,progress,totalMs:120000}),p=codec._malloc(b.length);try{new Uint8Array(codec.HEAPU8.buffer,p,b.length).set(b);return JSON.parse(Buffer.from(codec.decryptResource(p,b.length),'latin1').toString('utf8'))}finally{codec._free(p)}}
 const officialManifest=progress=>officialJSON('asset-map.json',true,progress);
 async function repositoryRevision(repo){
- const bytes=await requestBytes('https://github.com/'+repo+'/commits/master.atom',{label:repo+' 版本检查',attempts:2,totalMs:60000});
- const revision=bytes.toString('utf8').match(/<id>tag:github.com,2008:Grit::Commit\/([a-f0-9]{40})<\/id>/)?.[1];if(!revision)throw Error('无法读取公开提交版本');return revision;
+ try{
+  const bytes=await requestBytes('https://github.com/'+repo+'/commits/master.atom',{label:repo+' 版本检查',attempts:2,totalMs:60000});
+  const revision=bytes.toString('utf8').match(/<id>tag:github.com,2008:Grit::Commit\/([a-f0-9]{40})<\/id>/)?.[1];
+  if(!revision)throw Error('无法读取公开提交版本');
+  return revision;
+ }catch(err){
+  try{
+   const apiBytes=await requestBytes('https://api.github.com/repos/'+repo+'/commits/master',{label:repo+' API 版本检查',attempts:1,totalMs:30000});
+   const sha=JSON.parse(apiBytes.toString('utf8'))?.sha;
+   if(/^[a-f0-9]{40}$/.test(sha))return sha;
+  }catch{}
+  throw err;
+ }
 }
 async function checkOfficial(baseline,previous,userDir,progress){
  const manifest=await officialManifest(progress),revision=fingerprint(manifest),chunks=Object.assign({},...manifest.chunks),oldChunks=previous.officialChunks||baseline.officialChunks||{},index=(()=>{try{const active=JSON.parse(fs.readFileSync(path.join(userDir,'active-data.json'),'utf8'));return JSON.parse(fs.readFileSync(path.join(active.data,'update-resource-index.json'),'utf8'))}catch{return require('./data/update-resource-index.json')}})();
