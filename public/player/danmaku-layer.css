@@ -905,3 +905,38 @@ dialog.dm-panel-dialog:not([open]) {
     transition: none;
   }
 }
+
+/* High-specificity dark panel button isolation against global light-theme overrides */
+dialog.dm-panel-dialog .dm-panel .dm-tab-btn,
+dialog.dm-panel-dialog .dm-panel .dm-align-pill,
+dialog.dm-panel-dialog .dm-panel .dm-page-pill,
+dialog.dm-panel-dialog .dm-panel .dm-chip-btn {
+  box-shadow: none;
+}
+dialog.dm-panel-dialog .dm-panel .dm-tab-btn {
+  background: transparent;
+  color: #9ca3af;
+}
+dialog.dm-panel-dialog .dm-panel .dm-tab-btn.is-active {
+  background: rgba(0, 174, 236, 0.22);
+  color: #7dd3fc;
+}
+dialog.dm-panel-dialog .dm-panel .dm-align-pill,
+dialog.dm-panel-dialog .dm-panel .dm-page-pill,
+dialog.dm-panel-dialog .dm-panel .dm-chip-btn {
+  background: rgba(255, 255, 255, 0.08);
+  color: #e5e7eb;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+dialog.dm-panel-dialog .dm-panel .dm-align-pill.is-active,
+dialog.dm-panel-dialog .dm-panel .dm-page-pill.is-active,
+dialog.dm-panel-dialog .dm-panel .dm-chip-btn.is-primary {
+  background: rgba(0, 174, 236, 0.26);
+  color: #e0f2fe;
+  border-color: #00aeec;
+}
+dialog.dm-panel-dialog .dm-panel .dm-cand-title-btn {
+  background: transparent;
+  color: #f8fafc;
+  box-shadow: none;
+}

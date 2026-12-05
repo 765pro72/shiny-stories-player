@@ -4,7 +4,7 @@
   const status = document.querySelector('#musicStatus');
   const duckToggle = document.querySelector('#duckMusicOnVoice');
   const prefs = { enabled: true, volume: 25, duckOnVoice: true };
-  try { Object.assign(prefs, JSON.parse(localStorage.getItem('homeMusic') || '{}')); } catch {}
+  try { Object.assign(prefs, JSON.parse(localStorage.getItem('homeMusic') || window.desktop?.getState?.()?.homeMusic || '{}')); } catch {}
   prefs.volume = Number.isFinite(Number(prefs.volume)) ? Math.max(0, Math.min(100, Number(prefs.volume))) : 25;
   prefs.duckOnVoice = prefs.duckOnVoice !== false;
   try { localStorage.setItem('shiny.duckMusicOnVoice', prefs.duckOnVoice ? '1' : '0'); } catch {}
@@ -118,12 +118,24 @@
       show(e.name === 'NotAllowedError' ? '点击主页任意位置开启背景音乐' : '音乐加载失败，点击音符按钮重试');
     } finally { starting = false; }
   }
+  const autoBox = document.querySelector('#autoPlayHomeMusic');
+  const syncAutoBox = () => { if (autoBox) autoBox.checked = prefs.enabled !== false; };
   toggle.onclick = () => {
     if (!music.paused) { prefs.enabled = false; music.pause(); show('背景音乐已关闭'); }
     else if (prefs.enabled && document.hidden) { prefs.enabled = false; show('背景音乐已关闭'); }
     else { prefs.enabled = true; start(); }
     save();
+    syncAutoBox();
   };
+  if (autoBox) {
+    syncAutoBox();
+    autoBox.onchange = () => {
+      prefs.enabled = autoBox.checked;
+      if (prefs.enabled) start();
+      else { music.pause(); show('背景音乐已关闭'); }
+      save();
+    };
+  }
   volume.value = prefs.volume;
   volume.oninput = () => { prefs.volume = Number(volume.value); applyVolume(); save(); };
   if (duckToggle) {

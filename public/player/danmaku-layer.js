@@ -738,7 +738,7 @@
       const r = await fetch('/api/danmaku/select', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ key: curKey, bvid: '__current__', mode: 'replace', branchMode: 'auto', branchOrder: orderStr, save: true })
+        body: JSON.stringify({ key: curKey, bvid: sources[0]?.bvid || '__current__', mode: 'replace', branchMode: 'auto', branchOrder: orderStr, save: true })
       });
       const j = await r.json();
       if (!j.ok) throw Error(j.error || '重新对齐失败');
@@ -1250,7 +1250,7 @@
       host.querySelectorAll('[data-dm-concat-seg]').forEach(btn => {
         btn.onclick = () => {
           const segNum = Number(btn.dataset.dmConcatSeg) || 0;
-          if (segNum) applyVideoSource('__current__', 0, 'replace', segNum);
+          if (segNum) applyVideoSource(sources[0]?.bvid || '__current__', 0, 'replace', segNum);
         };
       });
       host.querySelectorAll('[data-dm-use]').forEach(b => {

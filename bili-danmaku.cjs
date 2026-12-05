@@ -958,7 +958,7 @@ async function refreshStoryDanmaku({
               const mapObj = ensureUserMap();
               const prevArr = mapObj[epKey] || [];
               const dedup = new Map(prevArr.map(s => [`${s.bvid}:${s.cid || s.page || 1}`, s]));
-              dedup.set(`${src.bvid}:${cid}`, { bvid: src.bvid, cid, page: 1, title, part, duration, splitEpisodes: concat.byKey.size });
+              dedup.set(`${src.bvid}:${cid}`, { bvid: src.bvid, cid, page: 1, title, part, duration, splitEpisodes: concat.byKey.size, ...(Number(payload?.sources?.[0]?.splitIndex) > 0 ? { splitIndex: Number(payload.sources[0].splitIndex) } : {}) });
               mapObj[epKey] = [...dedup.values()];
               userMapDirty = true;
             }
@@ -1662,7 +1662,7 @@ async function selectStoryDanmakuSource({
     if (pages.length === 1 && (explicitPage === 0 || segOverride > 0) && siblings.length > 1 && branchMode === 'auto') {
       const singleTl = buildAutoPlayTimeline(script, cacheRoots);
       const singleRatio = pg.duration > 0 ? (singleTl.totalSec / pg.duration) : 1;
-      if (singleRatio < 0.72) {
+      if (segOverride > 0 || singleRatio < 0.72) {
         bestConcat = await selectBestSinglePConcat({
           key, storyMeta, catalog, script, getScript, cacheRoots, dataRoots, branchOrderByKey: branchOrder ? { [key]: branchOrder } : {}, concatSegment: segOverride, bvid: parsed.bvid, cid: pg.cid, page: 1, title: view.title || '', part: pg.part || '', duration: pg.duration, xml
         });
@@ -1866,6 +1866,7 @@ async function resolveAndAlignStoryDanmaku({
       duration: pg.duration
     };
     if (Number(extra.splitEpisodes) > 1) rec.splitEpisodes = Number(extra.splitEpisodes);
+    if (Number(extra.splitIndex) > 0) rec.splitIndex = Number(extra.splitIndex);
     if (extra.branchMode || pg.branchMode) rec.branchMode = extra.branchMode || pg.branchMode;
     dedup.set(`${candidateBv}:${pg.cid}`, rec);
     curUserMap[k] = [...dedup.values()];
@@ -1959,7 +1960,7 @@ async function resolveAndAlignStoryDanmaku({
       state[epKey] = nowTs;
       if (userDanmakuDir) {
         writeStoryDanmaku(epKey, userDanmakuDir, epMerged);
-        recordSource(epKey, pg, 1, { splitEpisodes: concat.byKey.size });
+        recordSource(epKey, pg, 1, { splitEpisodes: concat.byKey.size, splitIndex: Number(payload?.sources?.[0]?.splitIndex) || 0 });
       }
       if (epKey === key) myMerged = epMerged;
     }
