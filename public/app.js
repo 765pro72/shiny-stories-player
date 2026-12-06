@@ -613,8 +613,15 @@ window.addEventListener('translation-overrides-changed',()=>{overrides=JSON.pars
       b.innerHTML = ICON_SPEAKER;
     });
   };
+  const cleanVoiceId = (v) => String(v || '')
+    .trim()
+    .replace(/^\/+/, '')
+    .replace(/^(?:asset(?:-original)?\/)?sounds\/voice\/events\//i, '')
+    .replace(/\.m4a$/i, '');
+
   const resolveQuoteVoice = async (q) => {
-    if (q.voice && !['off', 'fade_out', 'none'].includes(q.voice)) return q.voice;
+    const existing = cleanVoiceId(q.voice);
+    if (existing && !['off', 'fade_out', 'none'].includes(existing)) return existing;
     if (!q.storyKey) return '';
     try {
       const r = await fetch(assetUrl('json/' + q.storyKey));
@@ -624,9 +631,11 @@ window.addEventListener('translation-overrides-changed',()=>{overrides=JSON.pars
       const norm = s => String(s || '').replace(/[\s\r\n　]/g, '');
       const targetOrig = norm(q.original);
       const hit = (targetOrig && rows.find(row => row?.voice && norm(row.text) === targetOrig))
-        || rows.find(row => row?.voice && q.speaker && String(row.speaker || '').includes(q.speaker) && targetOrig && norm(row.text).includes(targetOrig.slice(0, 8)));
-      if (hit && hit.voice && !['off', 'fade_out', 'none'].includes(hit.voice)) {
-        q.voice = String(hit.voice);
+        || (targetOrig.length >= 6 && rows.find(row => row?.voice && (norm(row.text).includes(targetOrig.slice(0, 8)) || targetOrig.includes(norm(row.text).slice(0, 8)))))
+        || rows.find(row => row?.voice && q.speaker && String(row.speaker || '').includes(q.speaker) && targetOrig && norm(row.text).includes(targetOrig.slice(0, 5)));
+      const found = cleanVoiceId(hit?.voice);
+      if (found && !['off', 'fade_out', 'none'].includes(found)) {
+        q.voice = found;
         saveQuotes();
         return q.voice;
       }
@@ -686,24 +695,31 @@ window.addEventListener('translation-overrides-changed',()=>{overrides=JSON.pars
         stopQuoteAudio();
         btnVoice.disabled = true;
         btnVoice.textContent = '…';
-        const voice = await resolveQuoteVoice(q);
+        const voice = cleanVoiceId(await resolveQuoteVoice(q));
         btnVoice.disabled = false;
         if (!voice) {
           btnVoice.innerHTML = ICON_MUTED;
-          setTimeout(() => { if (playingQuoteId !== q.id) btnVoice.innerHTML = ICON_SPEAKER; }, 1600);
+          btnVoice.title = '本句暂无语音';
+          setTimeout(() => { if (playingQuoteId !== q.id) { btnVoice.innerHTML = ICON_SPEAKER; btnVoice.title = '听原声'; } }, 1600);
           return;
         }
-        const audio = new Audio(assetUrl('sounds/voice/events/' + voice + '.m4a'));
+        const audio = new Audio('/asset/sounds/voice/events/' + voice + '.m4a');
         quoteAudio = audio;
         playingQuoteId = q.id;
         btnVoice.innerHTML = ICON_STOP;
+        btnVoice.title = '停止播放';
         audio.onended = () => { if (quoteAudio === audio) stopQuoteAudio(); };
         audio.onerror = () => {
           if (quoteAudio === audio) stopQuoteAudio();
           btnVoice.innerHTML = ICON_MUTED;
-          setTimeout(() => { if (playingQuoteId !== q.id) btnVoice.innerHTML = ICON_SPEAKER; }, 1600);
+          btnVoice.title = '语音加载失败';
+          setTimeout(() => { if (playingQuoteId !== q.id) { btnVoice.innerHTML = ICON_SPEAKER; btnVoice.title = '听原声'; } }, 1600);
         };
-        audio.play().catch(() => { if (quoteAudio === audio) stopQuoteAudio(); });
+        audio.play().catch(() => {
+          if (quoteAudio === audio) stopQuoteAudio();
+          btnVoice.innerHTML = ICON_MUTED;
+          setTimeout(() => { if (playingQuoteId !== q.id) { btnVoice.innerHTML = ICON_SPEAKER; btnVoice.title = '听原声'; } }, 1600);
+        });
       };
 
       const btnJump = el('button', '▶ 重温本篇');

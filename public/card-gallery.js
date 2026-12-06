@@ -922,12 +922,12 @@ function openCardById(cardId,preferMovie=true){
   current=c;$('#cardTitle').textContent=c.name;$('#cardMeta').textContent=`${c.id} · ${c.type==='idols'?'偶像卡':'支援卡'} · ${CardTaxonomy.rarity(c)} · ${idolOf(c)}`;
   mountCardSignature(c);
   renderTabs(c);renderStories(c);
-  if(preferMovie&&c.movies?.length)showMedia(c.movies[0],'movie');
-  else if(c.images?.length)showMedia(c.images[0],'image');
   if(!$('#cardDetail').open){
     $('#cardDetail').showModal();
     notifyCardModalState(true);
   }
+  if(preferMovie&&c.movies?.length)showMedia(c.movies[0],'movie');
+  else if(c.images?.length)showMedia(c.images[0],'image');
   return true;
 }
 window.openCardById=openCardById;

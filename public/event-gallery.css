@@ -244,6 +244,19 @@ body.guide-unified .event-toolbar .event-style-toggle:hover {
   will-change: transform;
 }
 
+.event-unit-pills:not(.is-marquee) {
+  overflow: visible;
+  flex-wrap: wrap;
+}
+
+.event-unit-pills:not(.is-marquee) .event-marquee-belt,
+.event-unit-pills:not(.is-marquee) .event-marquee-group {
+  width: 100%;
+  flex-wrap: wrap;
+  padding-right: 0;
+  will-change: auto;
+}
+
 .event-marquee-group {
   display: flex;
   align-items: center;

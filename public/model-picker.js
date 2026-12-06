@@ -135,15 +135,23 @@
     document.querySelectorAll('.model-card').forEach(button => button.classList.toggle('active', button.dataset.key === choice.key));
 
     const chibi = isChibi(choice);
+    const btnHomeChibi = $('#setHomeChibi');
     const btnCompanion = $('#setCompanionChibi');
     const btnMini = $('#openMiniStage');
+    const canPlaceInOffice = chibi && owner && owner.id !== 'special';
+    if (btnHomeChibi) {
+      btnHomeChibi.hidden = !canPlaceInOffice;
+      btnHomeChibi.disabled = !canPlaceInOffice;
+    }
     if (btnCompanion) btnCompanion.hidden = !chibi;
     if (btnMini) btnMini.hidden = !chibi;
 
     if (chibi) {
       $('#applyModel').disabled = true;
       $('#applyModel').hidden = true;
-      $('#applyHint').textContent = '两头身小人可一键设为桌面敲键盘桌宠，或加入 5 人迷你排练/LIVE 舞台。';
+      $('#applyHint').textContent = canPlaceInOffice
+        ? '两头身小人可设为事务所小人、桌面敲键盘桌宠，或加入 5 人迷你排练/LIVE 舞台。'
+        : '两头身小人可一键设为桌面敲键盘桌宠，或加入 5 人迷你排练/LIVE 舞台。';
       renderChibiPreview(choice, token);
       return;
     }
@@ -366,9 +374,16 @@
 
   $('#modelSearch').oninput = filter; $('#modelType').onchange = filter; $('#modelRarity').onchange = filter;
   $('#previous').onclick = () => { page--; draw(); }; $('#next').onclick = () => { page++; draw(); };
-  document.querySelectorAll('#wardrobeScopes button').forEach(b => b.onclick = () => { $('#modelType').value = b.dataset.scope; filter(); });
+  document.querySelectorAll('#wardrobeScopes button').forEach(b => b.onclick = () => {
+    if (b.dataset.modeGroup && b.dataset.modeGroup !== modelMode) {
+      setModelMode(b.dataset.modeGroup, { keepSelection: false });
+    }
+    $('#modelType').value = b.dataset.scope;
+    filter();
+  });
   document.querySelectorAll('#wardrobeModeTabs button').forEach(b => b.onclick = () => { setModelMode(b.dataset.mode, { keepSelection: false }); });
   $('#applyModel').onclick = () => applyOutfit(selected);
+  $('#setHomeChibi')?.addEventListener('click', () => applyOutfit(selected));
   $('#setCompanionChibi')?.addEventListener('click', () => applyAsCompanionChibi(selected));
   $('#openMiniStage')?.addEventListener('click', () => {
     if (!selected) return;

@@ -170,6 +170,19 @@
 
   function findRememberedFranchiseSongIndex(franchiseKey, list) {
     if (!Array.isArray(list) || !list.length) return -1;
+    try {
+      const last = JSON.parse(localStorage.getItem('shiny.bgMusicCurrentSong') || 'null');
+      if (last && (!last.franchise || last.franchise === franchiseKey)) {
+        if (last.id != null && last.id !== '') {
+          const byId = list.findIndex(s => String(s.id) === String(last.id));
+          if (byId >= 0) return byId;
+        }
+        if (last.title) {
+          const byTitle = list.findIndex(s => s.title === last.title);
+          if (byTitle >= 0) return byTitle;
+        }
+      }
+    } catch {}
     const saved = franchiseLastSongMap?.[franchiseKey];
     if (saved) {
       if (saved.id) {
@@ -185,6 +198,10 @@
       if (last?.id != null && last.id !== '') {
         const byLast = list.findIndex(s => String(s.id) === String(last.id));
         if (byLast >= 0) return byLast;
+      }
+      if (last?.title) {
+        const byTitle = list.findIndex(s => s.title === last.title);
+        if (byTitle >= 0) return byTitle;
       }
     } catch {}
     return 0;
@@ -1049,11 +1066,13 @@
 
     // Immediately persist current song so capsule and navigation never lose it!
     try {
-      localStorage.setItem('shiny.bgMusicCurrentSong', JSON.stringify(song));
+      const persistedSong = { ...song, franchise: activeFranchise };
+      localStorage.setItem('shiny.bgMusicCurrentSong', JSON.stringify(persistedSong));
+      localStorage.setItem('shiny.activeFranchise', activeFranchise);
       localStorage.setItem('shiny.bgMusicPlaying', String(autoPlay));
       localStorage.setItem('shiny.bgMusicCurrentTime', '0');
       if (typeof window.syncToCapsuleState === 'function') {
-        window.syncToCapsuleState(song, autoPlay, 0);
+        window.syncToCapsuleState(persistedSong, autoPlay, 0);
       }
     } catch (e) {}
 
@@ -3866,6 +3885,35 @@
       const res = await fetch('music-catalog.json');
       catalogData = await res.json();
       scDefaultIdols = Array.isArray(catalogData.idols) ? catalogData.idols.slice() : [];
+
+      // Restore the exact franchise of the last remembered song (so e.g. 765AS「空」doesn't fall back to SC「HSV色空間」)
+      try {
+        const last = JSON.parse(localStorage.getItem('shiny.bgMusicCurrentSong') || 'null');
+        if (last && (last.id || last.title) && franchiseCatalogs) {
+          const matchIn = (songs) => {
+            if (!Array.isArray(songs)) return -1;
+            if (last.id != null && last.id !== '') {
+              const i = songs.findIndex(s => String(s.id) === String(last.id));
+              if (i >= 0) return i;
+            }
+            if (last.title) return songs.findIndex(s => s.title === last.title);
+            return -1;
+          };
+          const curSongs = franchiseCatalogs[activeFranchise]?.songs;
+          if (matchIn(curSongs) < 0) {
+            const keys = [last.franchise, ...Object.keys(franchiseCatalogs)].filter((k, i, a) => k && franchiseCatalogs[k] && a.indexOf(k) === i);
+            for (const fk of keys) {
+              const idx = matchIn(franchiseCatalogs[fk]?.songs);
+              if (idx >= 0) {
+                activeFranchise = fk;
+                franchiseLastSongMap[fk] = { id: String(last.id || ''), index: idx };
+                localStorage.setItem('shiny.activeFranchise', fk);
+                break;
+              }
+            }
+          }
+        }
+      } catch {}
 
       // Check active franchise & set brand UI
       const shouldAutoPlay = isAutoPlayOnLaunchEnabled();

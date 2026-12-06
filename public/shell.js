@@ -954,7 +954,7 @@
     const utilsR = utilsEl ? utilsEl.getBoundingClientRect() : null;
     if (dockR.width > 0 && utilsR && utilsR.width > 0) {
       const avail = Math.floor(utilsR.left - dockR.right - 16);
-      if (avail >= 108) {
+      if (avail >= 136) {
         const clamped = Math.min(220, avail);
         elIslandAnchor.style.setProperty('--island-max-w', `${clamped}px`);
         elIsland.classList.toggle('is-compact', clamped < 156);
@@ -1447,14 +1447,7 @@
       else openIslandPopover();
     };
 
-    // Clicking the vinyl record / cover art jumps directly into full-screen music hall!
-    const jumpToMusicFromCover = (e) => {
-      e.stopPropagation();
-      e.preventDefault();
-      closeIslandPopover();
-      navigate('music.html');
-    };
-    elIslandCoverBtn?.addEventListener('click', jumpToMusicFromCover);
+    elIslandCoverBtn?.addEventListener('click', togglePop);
 
     elIsland.addEventListener('click', togglePop);
     elIslandInfoBtn?.addEventListener('click', togglePop);
@@ -1775,6 +1768,17 @@
 
     window.desktop?.isFullScreen?.().then(syncFullscreenUI).catch(() => {});
     window.desktop?.onFullScreenChange?.(syncFullscreenUI);
+    if (window.ResizeObserver && elHeader) {
+      let headerRoTimer = 0;
+      const headerRo = new ResizeObserver(() => {
+        clearTimeout(headerRoTimer);
+        headerRoTimer = setTimeout(() => {
+          measureActivePill(true);
+          updateIslandPlacement();
+        }, 40);
+      });
+      headerRo.observe(elHeader);
+    }
     document.addEventListener('fullscreenchange', () => {
       if (!window.desktop?.setFullScreen) syncFullscreenUI(!!document.fullscreenElement);
     });
@@ -1784,12 +1788,11 @@
         elHeader.classList.remove('is-hidden');
         document.body.classList.remove('is-clean-fullscreen');
         try { frames.get('index.html')?.iframe?.contentWindow?.postMessage({ type: 'shiny-clean-fullscreen-exit' }, location.origin); } catch {}
-        const shouldExitFs = isTrueFullscreen || !wasFullscreenBeforeClean;
         wasFullscreenBeforeClean = false;
-        if (shouldExitFs) {
+        if (isTrueFullscreen) {
           setTrueFullscreen(false).catch(() => {});
         }
-        try { frames.get('index.html')?.iframe?.contentWindow?.postMessage({ type: 'shiny-home-refresh-canvas' }, location.origin); } catch {}
+        syncFullscreenUI(false);
         return;
       }
       const isF11 = e.key === 'F11' && !e.ctrlKey && !e.altKey && !e.metaKey;
@@ -1815,6 +1818,7 @@
     };
     requestAnimationFrame(refreshStage);
     setTimeout(refreshStage, 150);
+    setTimeout(refreshStage, 360);
     if (!isTrueFullscreen && document.body.classList.contains('is-clean-fullscreen')) {
       elHeader.classList.remove('is-hidden');
       document.body.classList.remove('is-clean-fullscreen');

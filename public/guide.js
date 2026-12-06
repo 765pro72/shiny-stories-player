@@ -4,18 +4,19 @@ window.storyNavigationReady=(async()=>{
  const cardInfo=new Map();for(const card of (cardMedia||[])){if(!card||!card.name)continue;const key=String(card.name).normalize('NFKC').replace(/\s+/g,'');cardInfo.set(key,{kind:/^P/i.test(String(card.cardType||''))?'P':'S',date:String(card.releaseDate||''),rarity:String(card.rarity||'')})}
  const cardOf=g=>cardInfo.get(String(g||'').normalize('NFKC').replace(/\s+/g,''))||{kind:/^【/.test(String(g||''))?'S':'S',date:'',rarity:''};
  const rankOf=row=>order.ranks[row.key]??10000;
- const aliases={wing:'W.I.N.G.篇',fan_meeting:'粉丝感谢祭篇','3rd_produce_area':'G.R.A.D.篇','4th_produce_area':'Landing Point篇','5th_produce_area':'S.T.E.P.篇'};
+ const aliases={wing:'W.I.N.G.篇',fan_meeting:'粉丝感谢祭篇','3rd_produce_area':'G.R.A.D.篇','4th_produce_area':'Landing Point篇','5th_produce_area':'S.T.E.P.篇',common:'共通剧情',Morning:'晨间问候'};
+ const CORE_ARC_DATES={'W.I.N.G.篇':'2018/04/24','粉丝感谢祭篇':'2019/04/12','G.R.A.D.篇':'2020/05/13','Landing Point篇':'2021/05/10','S.T.E.P.篇':'2022/08/10','晨间问候':'2018/04/24','共通剧情':'2018/04/24'};
  const areaNames={1:'W.I.N.G.篇',2:'粉丝感谢祭篇',3:'G.R.A.D.篇',4:'Landing Point篇',5:'S.T.E.P.篇'};
  const areaAlias=type=>{const m=/^(\d)(?:st|nd|rd|th)_produce_area$/.exec(String(type||''));if(!m)return null;const n=Number(m[1]);return areaNames[n]||('第'+n+'章')};
- const catalog=source.map(row=>{const alias=row.category==='偶像剧情'?(areaAlias(row.albumGroup)||aliases[row.albumGroup]):null;return{...row,group:alias||row.group}});
+ const catalog=source.map(row=>{let alias=row.category==='偶像剧情'?(areaAlias(row.albumGroup)||aliases[row.albumGroup]):null;if(row.category==='偶像剧情'&&(row.group==='common'||row.albumGroup==='common'||row.group==='Morning')){alias=/^Morning/i.test(row.title||'')||row.group==='Morning'?'晨间问候':'共通剧情';}return{...row,group:alias||row.group}});
  const main=['W.I.N.G.篇','粉丝感谢祭篇','G.R.A.D.篇','Landing Point篇','S.T.E.P.篇'];
- const canonical=g=>/感謝祭|感谢祭/.test(g)?main[1]:g;
+ const canonical=g=>/感謝祭|感谢祭/.test(g)?main[1]:(g==='common'?'共通剧情':(g==='Morning'?'晨间问候':g));
  catalog.forEach(row=>row.group=canonical(row.group));
  const normOrderKey=s=>String(s||'').normalize('NFKC').replace(/編/g,'篇').replace(/ファン感謝祭|感謝祭|粉丝感谢祭|感谢祭/g,'粉丝感谢祭').replace(/[·・•･]/g,'·').replace(/[―─—–-]/g,'-').replace(/[：:]/g,':').replace(/[～~]/g,'~').replace(/\s+/g,'').toLowerCase();
  const orderDateByNorm=new Map(),orderPosByNorm=new Map();
  for(const [k,v] of Object.entries(order.dates||{})){const nk=normOrderKey(k);if(!orderDateByNorm.has(nk)||orderDateByNorm.get(nk)>v)orderDateByNorm.set(nk,v)}
  for(const [k,v] of Object.entries(order.groupPositions||{})){const nk=normOrderKey(k);if(!orderPosByNorm.has(nk)||orderPosByNorm.get(nk)>v)orderPosByNorm.set(nk,v)}
- const docDateOf=g=>order.dates?.[g]||orderDateByNorm.get(normOrderKey(g))||'';
+ const docDateOf=g=>CORE_ARC_DATES[g]||order.dates?.[g]||orderDateByNorm.get(normOrderKey(g))||'';
  const docPosOf=g=>order.groupPositions?.[g]??orderPosByNorm.get(normOrderKey(g))??999999;
  const chronoDateOf=g=>{const d=docDateOf(g)||String(cardOf(g).date||'').replace(/-/g,'/');return /^\d{4}\/\d{2}\/\d{2}$/.test(d)?d:''};
  const compareChronoGroups=(a,b)=>{const da=chronoDateOf(a),db=chronoDateOf(b);if(da&&db&&da!==db)return da.localeCompare(db);if(da&&!db)return -1;if(!da&&db)return 1;const pa=docPosOf(a),pb=docPosOf(b);if(pa!==pb)return pa-pb;return compareGroups(a,b)};

@@ -309,7 +309,7 @@ function createPrismFeatureService({ base, dataRoot }) {
       : path.join(base, 'data/catalog.json');
     const catalog = JSON.parse(fs.readFileSync(catPath, 'utf8'));
     const qIdol = String(idolFilter || '').trim();
-    let morningScripts = catalog.filter(c => c.group === 'Morning' && c.translated);
+    let morningScripts = catalog.filter(c => (c.group === 'Morning' || (c.group === 'common' && /^Morning/i.test(c.title || ''))) && c.translated);
     if (qIdol) {
       const match = morningScripts.filter(s => s.idol === qIdol || s.idol.includes(qIdol));
       if (match.length) morningScripts = match;
@@ -326,11 +326,10 @@ function createPrismFeatureService({ base, dataRoot }) {
     const rows = raw.rows || [];
     const selectIdxs = [];
     rows.forEach((r, i) => { if (r.id === 'select') selectIdxs.push(i); });
-    if (selectIdxs.length !== 3) return { ok: false, error: 'Malformed script' };
 
-    const openingRows = rows.slice(0, selectIdxs[0]);
-    const choiceRows = rows.slice(selectIdxs[0], selectIdxs[2] + 1);
-    const reactionRows = rows.slice(selectIdxs[2] + 1);
+    const openingRows = selectIdxs.length ? rows.slice(0, selectIdxs[0]) : rows.slice(0, 6);
+    const choiceRows = selectIdxs.length ? rows.slice(selectIdxs[0], selectIdxs[selectIdxs.length - 1] + 1) : [];
+    const reactionRows = selectIdxs.length ? rows.slice(selectIdxs[selectIdxs.length - 1] + 1) : rows.slice(6);
 
     const branches = [[], [], []];
     let curBranch = 0;

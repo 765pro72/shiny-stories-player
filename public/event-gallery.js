@@ -502,7 +502,21 @@
     };
 
     const measure = () => {
-      const grp = track.querySelector('.event-marquee-group');
+      const belt = track.querySelector('.event-marquee-belt');
+      const grp = belt?.querySelector('.event-marquee-group');
+      const cloneGrp = belt?.querySelectorAll('.event-marquee-group')?.[1];
+      const naturalW = grp ? grp.scrollWidth : 0;
+      const availW = track.clientWidth || 0;
+      const shouldMarquee = naturalW > 0 && availW > 0 && naturalW > availW + 8;
+      track.classList.toggle('is-marquee', shouldMarquee);
+      if (cloneGrp) cloneGrp.hidden = !shouldMarquee;
+      if (!shouldMarquee) {
+        ctrl.halfW = 0;
+        ctrl.offset = 0;
+        ctrl.velocity = 0;
+        if (belt) belt.style.transform = '';
+        return;
+      }
       ctrl.halfW = grp ? grp.offsetWidth : 0;
       wrapOffset();
     };
@@ -669,11 +683,13 @@
     const gameEventIds = coverMap?.gameEventIds || {};
     const rewardCardArt = coverMap?.rewardCardArt || {};
     const specialListIds = coverMap?.specialListIds || {};
+    const embeddedMeta = coverMap?.eventMeta || {};
 
     allEvents = [...evMap.values()].map(ev => {
       const keys = [ev.title, ev.wikiGroup, ev.originalGroup].filter(Boolean).map(norm);
-      const unit = keys.map(k => groupToUnit.get(k)).find(Boolean) || '越境 / 283全员';
-      const date = keys.map(k => groupToDate.get(k)).find(Boolean) || order?.dates?.[ev.title] || '';
+      const fallbackMeta = embeddedMeta[String(ev.num)] || {};
+      const unit = keys.map(k => groupToUnit.get(k)).find(Boolean) || fallbackMeta.unit || '越境 / 283全员';
+      const date = keys.map(k => groupToDate.get(k)).find(Boolean) || order?.dates?.[ev.title] || fallbackMeta.date || '';
       const episodes = sortEpisodes(ev.episodes);
       const marathonId = gameEventIds[String(ev.num)];
       const reward = rewardCardArt[String(ev.num)];

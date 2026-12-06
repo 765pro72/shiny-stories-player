@@ -270,29 +270,9 @@
     }
   }
 
-  // ── 2. Hooks inside card-gallery.html, model-picker.html, music.html ──
+  // ── 2. Hooks inside model-picker.html, music.html ──
   function initCrossModuleButtons() {
     const path = location.pathname;
-
-    // A. Card Gallery -> Watch Story button
-    if (path.endsWith('card-gallery.html')) {
-      const head = document.querySelector('.collection-page-head, main header, .toolbar');
-      if (head && !document.getElementById('btnCardToStory')) {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.id = 'btnCardToStory';
-        btn.style.cssText = 'margin-top:6px;padding:5px 12px;border-radius:999px;border:1px solid rgba(236,72,153,0.45);background:rgba(236,72,153,0.14);color:#ec4899;font-size:12px;font-weight:700;cursor:pointer;';
-        btn.textContent = '📖 观看当前筛选偶像/卡面的剧情 ↗';
-        btn.onclick = () => {
-          const idolSel = document.querySelector('#idol, select[name="idol"]');
-          const qInput = document.querySelector('#search, input[type="search"]');
-          const idol = idolSel?.value || '';
-          const q = qInput?.value || '';
-          navigateShell(`guide.html?${idol ? 'idol=' + encodeURIComponent(idol) : (q ? 'q=' + encodeURIComponent(q) : '')}#archive`);
-        };
-        head.append(btn);
-      }
-    }
 
     // C. Music Jukebox (music.html) -> Read Song's Linked Story + handle ?playSong=
     if (path.endsWith('music.html')) {
